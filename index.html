@@ -334,6 +334,9 @@ footer{padding-block:32px 48px;color:var(--muted);font-size:13px;border-top:1px 
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .cv-tall{aspect-ratio:16/9}
 .cv-sq{aspect-ratio:4/3}
+.cv-loop{aspect-ratio:16/6.2}
+@media (max-width:560px){.cv-loop{aspect-ratio:4/3}}
+.stage .mode{font:12.5px var(--mono);color:var(--accent-ink);margin-top:0}
 .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 @media (max-width:700px){.split{grid-template-columns:minmax(0,1fr)}}
 .capline{font-size:12px;color:var(--muted);font-family:var(--mono);letter-spacing:.04em}
@@ -403,6 +406,13 @@ footer{padding-block:32px 48px;color:var(--muted);font-size:13px;border-top:1px 
 .stats b{display:block;font:500 17px/1.25 var(--mono);font-variant-numeric:tabular-nums}
 .stats span{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.35}
 .st-note{font-size:14px;color:var(--muted);border-left:3px solid var(--line);padding-left:10px}
+.st-list{margin:10px 0 0;padding-left:20px;max-width:68ch}
+.st-list li{margin-top:7px}
+.st-refs{margin-top:16px;font-size:13.5px;color:var(--muted);max-width:72ch}
+.st-refs h4{font:11px var(--mono);letter-spacing:.06em;text-transform:uppercase;margin:0 0 4px;color:var(--muted)}
+.st-refs p{margin:0 0 4px}
+.st-refs ol{margin:0;padding-left:20px}
+.st-refs li{margin-top:3px}
 .st-f{display:grid;gap:14px}
 .st-f figure{margin:0;min-width:0}
 .st-f img{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--line);background:#fff;cursor:zoom-in}
@@ -659,12 +669,14 @@ function mountPaper(pv,it){const strip=pv.querySelector('.pv-strip'),imgs=[...st
 /* ---------- project structure: the steps of the work, with formulas, results and figures ---------- */
 function structureHTML(it){const st=it.structure||[];if(!st.length)return'';
   const eqs=t=>[].concat(t).map(s=>`<div class="tex eq-m" data-tex="${esc(s)}">${esc(s)}</div>`).join('');
-  const body=b=>[].concat(b||[]).map(x=>typeof x==='string'?`<p>${inl(x,true)}</p>`:x&&x.tex?`<div class="eq">${x.label?`<span class="eq-l">${esc(x.label)}</span>`:''}${eqs(x.tex)}</div>`:'').join('');
+  const body=b=>[].concat(b||[]).map(x=>typeof x==='string'?`<p>${inl(x,true)}</p>`:x&&x.tex?`<div class="eq">${x.label?`<span class="eq-l">${esc(x.label)}</span>`:''}${eqs(x.tex)}</div>`
+    :x&&x.list?`<ul class="st-list">${x.list.map(li=>`<li>${inl(li,true)}</li>`).join('')}</ul>`:'').join('');
+  const refs=x=>x.refs&&x.refs.length?`<div class="st-refs"><h4>${esc(x.refsTitle||'Readings')}</h4>${x.refsNote?`<p>${inl(x.refsNote,true)}</p>`:''}<ol>${x.refs.map(r=>`<li>${inl(r,true)}</li>`).join('')}</ol></div>`:'';
   const stats=r=>r&&r.length?`<div class="stats">${r.map(x=>`<div><b>${inl(x&&x.v!=null?x.v:x,false)}</b>${x&&x.l?`<span>${inl(x.l,false)}</span>`:''}</div>`).join('')}</div>`:'';
   const figs=f=>`<div class="st-f">${f.map(x=>`<figure><img src="${esc(x.src)}" alt="${esc(x.alt||String(x.caption||'').replace(/\$/g,''))}" loading="lazy" data-full="${esc(x.src)}">${x.caption?`<figcaption>${inl(x.caption,false)}</figcaption>`:''}</figure>`).join('')}</div>`;
   return `<section class="dsec" aria-labelledby="h-struct"><h2 id="h-struct">${esc(it.structureTitle||'Project structure')}</h2>${it.structureIntro?`<p class="sec-sub">${inl(it.structureIntro,true)}</p>`:''}
     <ol class="flow">${st.map((x,i)=>{const f=x.figs||[];return `<li><span class="st-n" aria-hidden="true">${i+1}</span><div class="st-b"><h3>${inl(x.title,false)}</h3>
-      <div class="st-g${f.length?' has-f':''}"><div class="st-t">${body(x.body)}${stats(x.results)}${x.note?`<p class="st-note">${inl(x.note,true)}</p>`:''}</div>${f.length?figs(f):''}</div></div></li>`}).join('')}</ol></section>`}
+      <div class="st-g${f.length?' has-f':''}"><div class="st-t">${body(x.body)}${stats(x.results)}${x.note?`<p class="st-note">${inl(x.note,true)}</p>`:''}${refs(x)}</div>${f.length?figs(f):''}</div></div></li>`}).join('')}</ol></section>`}
 
 const KIND={pdf:'PDF',m:'M',pptx:'PPT',ppt:'PPT',csv:'CSV',xlsx:'XLS',xls:'XLS',docx:'DOC',zip:'ZIP',py:'PY',ino:'INO',stl:'STL',step:'STEP'};
 function docKind(d){const e=((d.file||'').split(',')[0].trim().split('.').pop()||'').toLowerCase();return d.code?'CODE':(KIND[e]||'FILE')}

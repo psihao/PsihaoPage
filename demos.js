@@ -638,52 +638,70 @@ D['elevator-fluid']=function(host,K){
 };
 
 /* ---------------------------------------------------------------------
-   REDISCOVER CREATIVITY · the design-thinking cycle, stage by stage, from
-   the team's documentation; the flow chart places the test sessions by
-   what we observed (qualitative, not measured).
+   REDISCOVER CREATIVITY · the design-thinking loop as two diamonds:
+   empathize (diverge) then define (converge), ideate (diverge) then
+   prototype (converge), then a test that starts the next round.
+   Stage notes come from the team's documentation of each phase.
    --------------------------------------------------------------------- */
 D['creativity-flow']=function(host,K){
   const ST=[
-    {n:'Empathize',did:'Met our client, a 7-year-old, in a park. We talked about his week, school and hobbies, played basketball and looked at a model boat in a fountain together.',
+    {n:'Empathize',seg:[0],r:1,mode:'Diverge: take in everything about him, without judging yet.',
+      did:'Met our client, a 7-year-old, in a park. We talked about his week, school and hobbies, played basketball and looked at a model boat in a fountain together.',
       saw:'He loves Lego, tanks and remote-control toys, and wants to build a 1,000-piece tank set next. He finds maths boring. Shooting hoops, he kept trying new strategies.',me:'Led the conversation in a peer-like style and kept it positive.'},
-    {n:'Define',did:'Turned the interview into six problem statements, for example: he needs interdisciplinary learning that connects his interest in tanks with his studies.',
-      saw:'Each of us spotted different needs: knowledge, motivation, competition, goal-setting.',me:'Wrote problem statements 2 and 3: he needs help turning ideas into working builds, and with scaffolding his age is no barrier to advanced knowledge.'},
-    {n:'Ideate',did:'Brainstormed for each statement: a tank maths story, a maths hunt at a transport museum, mentors and advanced kits, mini-competitions, weekly goals.',
+    {n:'Define',seg:[1],r:1,mode:'Converge: fix the many observations into problem statements.',
+      did:'Turned the interview into six problem statements, for example: he needs interdisciplinary learning that connects his interest in tanks with his studies.',
+      saw:'Each of us spotted different needs: knowledge, motivation, competition, goal-setting. Defining is convergent, but we kept six statements as long as each stayed close to his needs.',me:'Wrote problem statements 2 and 3: he needs help turning ideas into working builds, and with scaffolding his age is no barrier to advanced knowledge.'},
+    {n:'Ideate',seg:[2],r:1,mode:'Diverge: as many activities as we could think of, for every statement.',
+      did:'Brainstormed for each statement: a tank maths story, a maths hunt at a transport museum, mentors and advanced kits, mini-competitions, weekly goals.',
       saw:'The strongest ideas pointed to one hands-on project built around his tanks.',me:'Proposed one long project with a competition at the end.'},
-    {n:'Prototype I',did:'Planned a project-based activity: design a cannon for a Lego tank in building software, research for two weeks, then build it and hold a launch contest.',
-      saw:'The plan followed project-based-learning stages: question, plan, research, produce, improve, present.',me:'Turned the plan into a stage-by-stage experience map.'},
-    {n:'Test I',did:'A two-hour session: an entry video, the driving question "How do we build a controllable cannon that fires, on a Lego tank base?", mechanical and electrical lessons, software design and a rough prototype.',
-      saw:'The tank video thrilled him and he drew the mechanisms, but the long driving question and the new concepts confused him. Parts were too hard, others not engaging enough.',me:'Designed most of the session, bought the materials, and taught the software-design, rough-prototype and research parts.',pts:[0,1]},
-    {n:'Prototype II',did:'Went back to empathy with what we had learned and amended the problem statement around self-efficacy and sharing his work. Switched to step-by-step help: we show, he tries with help, he does it alone.',
-      saw:'Flow theory explained the frustration: the challenge had been far above his skill.',me:'',pts:[0,1]},
-    {n:'Test II',did:'Dropped the fixed goal and the competition. One broad goal instead: finish the cannon with motors and mount it on the tank, with help given only when needed.',
-      saw:'He destroyed and rebuilt his cannon again and again in a state of flow, found and fixed problems himself, and compared his tank with the robots at a contest.',me:'Built alongside him as a friend and brought him to a live robot contest.',pts:[0,1,2]}];
-  const PTS=[['Test I · new concepts',.28,.84],['Test I · hands-on',.46,.6],['Test II · rebuilding',.64,.7]];
+    {n:'Prototype I',seg:[3],r:1,mode:'Converge: commit to one activity we can test.',
+      did:'Planned a project-based activity: design a cannon for a Lego tank in building software, research for two weeks, then build it and hold a launch contest.',
+      saw:'The plan followed project-based-learning stages: question, plan, research, produce, present, improve.',me:'Turned the plan into a stage-by-stage experience map.'},
+    {n:'Test I',seg:[4],r:1,mode:'Test: try it with him and watch closely.',
+      did:'A two-hour session: an entry video, the driving question "How do we build a controllable cannon that fires, on a Lego tank base?", mechanical and electrical lessons, software design and a rough prototype.',
+      saw:'The tank video thrilled him and he drew the mechanisms, but the long driving question and the new concepts confused him. Parts were too hard, others not engaging enough.',me:'Designed most of the session, bought the materials, and taught the software-design, rough-prototype and research parts.'},
+    {n:'Prototype II',seg:[5,0,1,3],r:2,mode:'Round 2: back to empathy, a sharper definition, a new prototype.',
+      did:'Went back to empathy with what the test showed and amended the problem statement around two words, self-efficacy and publication. Switched to step-by-step help: we show, he tries with help, he does it alone.',
+      saw:'Flow theory explained the frustration: the challenge had been far above his skill. Smaller goals and a showcase at the end were the fix.',me:'Used the readings to rework the problem statements, and learned to hold back my objections so teammates’ ideas could grow.'},
+    {n:'Test II',seg:[4],r:2,mode:'Test again, and the loop closes on a working idea.',
+      did:'Dropped the fixed goal and the competition. One broad goal instead: finish the cannon with motors and mount it on the tank, with help given only when needed.',
+      saw:'He destroyed and rebuilt his cannon again and again in a state of flow, found and fixed problems himself, and compared his tank with the robots at a contest.',me:'Built alongside him as a friend and brought him to a live robot contest.'}];
+  const OUT={1:['6 problem statements','one tank-cannon project','too hard in places'],2:['self-efficacy + publication','scaffolded build + showcase','flow: rebuilt it himself']};
   host.innerHTML=`<div class="demo">
     <div class="demo-top"><span class="label live">Walkthrough</span><span class="note" data-k="no"></span></div>
+    <canvas data-k="cv" class="cv-loop" role="img" aria-label="The design-thinking loop: two diamonds that open up and narrow down, then a test that starts the next round"></canvas>
     <div class="stepper" role="group" aria-label="Design-thinking stages">${ST.map((s,i)=>`<button type="button" data-i="${i}" aria-pressed="${i===0}">${i+1}. ${s.n}</button>`).join('')}</div>
-    <div class="split">
-      <div class="stage" aria-live="polite" data-k="stage"></div>
-      <canvas data-k="cv" class="cv-sq" role="img" aria-label="Flow chart: challenge against skill, with the test sessions placed in it"></canvas>
-    </div>
-    <div class="btnrow"><button class="btn" type="button" data-k="prev">← Previous</button><button class="btn" type="button" data-k="next">Next →</button><span class="note">Chart is qualitative, placed from our session notes.</span></div>
+    <div class="stage" aria-live="polite" data-k="stage"></div>
+    <div class="btnrow"><button class="btn" type="button" data-k="prev">← Previous</button><button class="btn" type="button" data-k="next">Next →</button></div>
   </div>`;
   const U=bind(host),cv=U.el('cv');let cur=0;
   function show(i){cur=clamp(i,0,ST.length-1);const s=ST[cur];
     host.querySelectorAll('.stepper button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.i===cur)));
-    U.el('stage').innerHTML=`<h4>${s.n}</h4><p><b>What we did.</b> ${s.did}</p><p><b>What we saw.</b> ${s.saw}</p>${s.me?`<p class="who"><b>My part.</b> ${s.me}</p>`:''}`;
-    U.el('no').textContent=`Stage ${cur+1} of ${ST.length}`;U.el('prev').disabled=cur===0;U.el('next').disabled=cur===ST.length-1;draw()}
-  function draw(){const {c,w,h}=fit(cv),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),good=css('--good'),acc=css('--accent'),warn=css('--warn'),blue=css('--blue');
-    const pl=34,pb=30,pt=12,pr=10,X=v=>pl+v*(w-pl-pr),Y=v=>h-pb-v*(h-pb-pt);
-    c.fillStyle=good;c.globalAlpha=.14;c.beginPath();c.moveTo(X(0),Y(.16));c.lineTo(X(.84),Y(1));c.lineTo(X(1),Y(1));c.lineTo(X(1),Y(.84));c.lineTo(X(.16),Y(0));c.lineTo(X(0),Y(0));c.closePath();c.fill();c.globalAlpha=1;
-    c.strokeStyle=ln;c.lineWidth=1;c.strokeRect(X(0),Y(1),X(1)-X(0),Y(0)-Y(1));
-    txt(c,'anxiety',X(.08),Y(.9),{color:warn,size:12,sans:true});txt(c,'boredom',X(.92),Y(.08),{color:blue,size:12,sans:true,align:'right'});
-    c.save();c.translate(X(.55),Y(.55));c.rotate(-Math.atan2(Y(0)-Y(1),X(1)-X(0)));txt(c,'flow channel',0,-6,{color:good,size:12,sans:true,align:'center'});c.restore();
-    txt(c,'skill →',X(1),h-8,{align:'right'});c.save();c.translate(12,Y(1));c.rotate(-Math.PI/2);txt(c,'challenge →',0,0,{align:'right'});c.restore();
-    const on=ST[cur].pts||[];if(on.length>1){const a=PTS[on[on.length-2]],b=PTS[on[on.length-1]];arrow(c,X(a[1]),Y(a[2]),X(b[1])-6,Y(b[2])+3,mut,1.5,7)}
-    on.forEach((k,j)=>{const p=PTS[k],last=j===on.length-1;dot(c,X(p[1]),Y(p[2]),last?6:4.5,last?acc:css('--surface'),last?css('--surface'):ink,2);
-      txt(c,p[0],X(p[1])+(p[1]>.6?-10:10),Y(p[2])+(p[2]>.8?16:-8),{align:p[1]>.6?'right':'left',color:ink,size:11})});
-    if(!on.length)txt(c,'The test sessions appear here from stage 5.',X(.5),Y(.5)+4,{align:'center',size:11})}
+    U.el('stage').innerHTML=`<h4>${s.n}</h4><p class="mode">${s.mode}</p><p><b>What we did.</b> ${s.did}</p><p><b>What we saw.</b> ${s.saw}</p>${s.me?`<p class="who"><b>My part.</b> ${s.me}</p>`:''}`;
+    U.el('no').textContent=`Stage ${cur+1} of ${ST.length} · round ${s.r}`;U.el('prev').disabled=cur===0;U.el('next').disabled=cur===ST.length-1;draw()}
+  function draw(){const {c,w,h}=fit(cv),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),acc=css('--accent'),surf=css('--surface'),soft=css('--soft');
+    const s=ST[cur],nar=w<560,fs=nar?10:12,m=nar?6:22,span=w-2*m,X=u=>m+u*span;
+    const xa=X(0),xb=X(.19),xc=X(.38),xd=X(.57),xe=X(.76),xf=X(.9),yc=h*.42,H1=Math.min(h*.25,(xb-xa)*.8),tr=Math.min(H1*.55,nar?20:30);
+    txt(c,`Round ${s.r}`,m,15,{color:acc,size:fs+1,weight:600});
+    // the two diamonds, as four halves; rays show opening up or narrowing down
+    [[xa,xb,1],[xb,xc,-1],[xc,xd,1],[xd,xe,-1]].forEach(([x0,x1,dir],i)=>{const on=s.seg.includes(i),col=on?acc:mut;
+      c.beginPath();if(dir>0){c.moveTo(x0,yc);c.lineTo(x1,yc-H1);c.lineTo(x1,yc+H1)}else{c.moveTo(x0,yc-H1);c.lineTo(x1,yc);c.lineTo(x0,yc+H1)}c.closePath();
+      c.save();c.globalAlpha=on?.18:1;c.fillStyle=on?acc:soft;c.fill();c.restore();c.strokeStyle=on?acc:ln;c.lineWidth=on?2:1.2;c.stroke();
+      const ap=dir>0?x0:x1,bs=dir>0?x1:x0;for(let k=0;k<5;k++){const yy=yc+H1*.8*(k/2-1);c.save();c.globalAlpha=on?.9:.45;
+        if(dir>0)arrow(c,ap+4,yc,bs-5,yy,col,1.2,5);else arrow(c,bs+5,yy,ap-4,yc,col,1.2,5);c.restore()}
+      txt(c,dir>0?'diverge':'converge',(x0+x1)/2,yc-H1-8,{align:'center',color:on?acc:mut,size:fs});
+      txt(c,['Empathize','Define','Ideate','Prototype'][i],(x0+x1)/2,yc+H1+16,{align:'center',color:on?ink:mut,size:fs,weight:on?600:400})});
+    // test, and the arrow into it
+    const onT=s.seg.includes(4);arrow(c,xe+3,yc,xf-tr-4,yc,onT?acc:mut,1.5,6);
+    dot(c,xf,yc,tr,onT?acc:soft,onT?acc:ln,onT?2:1.2);txt(c,'Test',xf,yc+H1+16,{align:'center',color:onT?ink:mut,size:fs,weight:onT?600:400});
+    // the loop back to empathy
+    const onL=s.seg.includes(5),yl=h-(nar?16:20);
+    c.save();c.strokeStyle=onL?acc:mut;c.lineWidth=onL?2:1.2;c.setLineDash(onL?[]:[5,4]);const xr=xf+tr;c.beginPath();c.moveTo(xr,yc+4);c.bezierCurveTo(xr,yl,xr,yl,xr-30,yl);c.lineTo(xa+30,yl);c.bezierCurveTo(xa,yl,xa,yl,xa,yc+H1*.4);c.stroke();c.restore();
+    arrow(c,xa,yc+H1*.6,xa,yc+6,onL?acc:mut,onL?2:1.2,6);
+    txt(c,nar?'next round':'what the test taught us starts the next round',(xa+xf)/2,yl-6,{align:'center',color:onL?acc:mut,size:fs});
+    // where this step lands
+    const o=OUT[s.r],ox=s.seg.includes(4)?xf:s.seg.includes(3)||s.seg.includes(2)?xe:xc,ot=s.seg.includes(4)?o[2]:s.seg.includes(3)||s.seg.includes(2)?o[1]:o[0];
+    if(!(s.seg.length===1&&(s.seg[0]===0||s.seg[0]===2))){const tx=clamp(ox,m+60,w-m-60);txt(c,'→ '+ot,tx,yc+H1+16+fs+6,{align:'center',color:acc,size:fs})}}
   host.querySelector('.stepper').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)});
   U.el('prev').addEventListener('click',()=>show(cur-1));U.el('next').addEventListener('click',()=>show(cur+1));
   K.redraw(draw);show(0);

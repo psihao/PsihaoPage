@@ -388,11 +388,11 @@ window.SITE = {
     {
       id: "rediscover-creativity", title: "Rediscover Creativity", org: "UM-SJTU Joint Institute", date: "Feb – May 2025",
       cover: "media/rediscover-creativity/tank.webp",
-      summary: "Design thinking for one client: we interviewed a 7-year-old, found what he loved, and built a project-based Lego engineering program around it.",
+      summary: "Two rounds of the design-thinking loop for one client: we interviewed a 7-year-old, found what he loved, and built a project-based Lego engineering activity around it.",
       tags: ["Design thinking", "Project-based learning", "Education"],
       intro: [
-        "Our client was a 7-year-old who loved tanks but found school maths dull. We interviewed him through play, mapped his needs, and designed a project-based activity around his passion: building a controllable cannon on a Lego KV tank, driven by electric motors.",
-        "Two test sessions taught us to balance challenge against ability. In the first, complex concepts frustrated him; in the second, with a looser structure and more hands-on time, he rebuilt his cannon again and again in a state of flow and explained his design to others."
+        "A course project on creativity, run as a design-thinking loop around one client: a 7-year-old who loved tanks but found school maths dull. Each round opens up and narrows down twice. Empathy gathers everything about him and the definition commits to his real need; ideation spreads out over many activities and the prototype commits to one. Then a test sends us around again.",
+        "Over two rounds the activity became a controllable cannon for a Lego KV tank that he designed, built and explained himself. Along the way we read how creativity works, applied it to the design, and saw what cultivates it, in him and in ourselves."
       ],
       role: [
         "Led the interview in a peer-like, conversational style and kept the conversation positive.",
@@ -408,8 +408,70 @@ window.SITE = {
       ],
       advisors: [],
       demos: [
-        { id: "creativity-flow", title: "The design-thinking loop",
-          caption: "Step through the stages. The chart places each test session between anxiety and boredom, using what we observed." }
+        { id: "creativity-flow", title: "The design-thinking loop: diverge, then converge",
+          caption: "Each diamond first opens up (diverge) and then narrows to a decision (converge). Step through both rounds: the first test showed the activity was too hard in places, so we went back to empathy, sharpened the definition and built a second prototype." }
+      ],
+      structureIntro: "We studied creativity three ways at once: what the research says it is, how to apply it when designing for someone else, and what actually helps it grow, in our client and in ourselves.",
+      structure: [
+        { title: "Understanding creativity",
+          body: [
+            "The course paired the project with seven chapters of the <i>Cambridge Handbook of Creativity</i>. The ideas we leaned on most:",
+            { list: [
+              "<b>Four P's and Four C's.</b> Creativity seen as person, process, press (the environment) and product, and as growth from mini-c, a personal insight, to little-c, everyday creativity that others can see.",
+              "<b>Enhancing creativity.</b> Redefine problems, challenge assumptions, allow mistakes, give time to think, role-model creativity and reward creative ideas, plus de Bono's CoRT thinking tools.",
+              "<b>Motivation.</b> Intrinsic motivation outlasts rewards, a supportive setting matters (Amabile), and small successes build self-efficacy.",
+              "<b>Emotion and personality.</b> Positive emotion feeds ideas, frustration has to be managed, and openness to experience makes trying new things easier.",
+              "<b>Flow.</b> Engagement peaks when the challenge matches the skill: too hard brings anxiety, too easy brings boredom."
+            ] }
+          ],
+          refsNote: "Chapters of J. C. Kaufman & R. J. Sternberg (Eds.), <i>The Cambridge Handbook of Creativity</i>, 2nd ed., Cambridge University Press, 2019:",
+          refs: [
+            "Kaufman, J. C., & Glăveanu, V. P. A review of creativity theories: What questions are we trying to answer? (ch. 2)",
+            "Plucker, J. A., Makel, M. C., & Qian, M. Assessment of creativity (ch. 3)",
+            "Sternberg, R. J. Enhancing people's creativity (ch. 5)",
+            "Ward, T. B., & Kolomyts, Y. Creative cognition (ch. 9)",
+            "Ivcevic, Z., & Hoffmann, J. Emotions and creativity: From process to person and product (ch. 13)",
+            "Feist, G. J. The function of personality in creativity: Updates on the creative personality (ch. 17)",
+            "Hennessey, B. A. Motivation and creativity (ch. 18)"
+          ] },
+        { title: "Applying it: a loop that diverges, then converges",
+          body: [
+            "Design thinking alternates between opening up and narrowing down. Empathize and Define are the first pair: take in everything about the client, then commit to the needs that matter. Ideate and Prototype are the second: spread out over many possible activities, then build one. Testing checks the result against the real child and starts the next round.",
+            "Our Define notes describe the phase as convergent, many problems and insights fixed into one statement, yet we kept six statements as long as each stayed close to his needs. The model above walks through both rounds."
+          ] },
+        { title: "Round 1: empathize and define",
+          body: [
+            "We interviewed him through play in a park: basketball, a model boat in a fountain, a broken floor tile he pieced back together like a puzzle. The relaxed setting was itself one of the lessons, Amabile's supportive environment. He loved Lego, tanks and remote-control toys, found maths boring, and kept inventing new strategies at the hoop.",
+            "We turned what we saw into six problem statements, for example that he needs interdisciplinary learning that ties his love of tanks to his studies. I wrote two of them: he needs help turning ideas into working builds, and with scaffolding his age is no barrier to advanced knowledge."
+          ],
+          results: [ { v: "6", l: "problem statements from one interview" } ] },
+        { title: "Round 1: ideate, prototype, test",
+          body: [
+            "Brainstorming spread out over a tank maths story, a maths hunt at a transport museum, mentors, mini-competitions and weekly goals, then converged on one project: design a cannon for a Lego tank, research it, build it and show it.",
+            "We laid the project out on a hand-drawn experience map. The columns are the project-based-learning stages; the rows are the Four P's: what the setting offers (press), what we do (process), which of Sternberg's tips apply, and the emotional path we expected him to take (person).",
+            "The first test went partly wrong. The tank video thrilled him and he drew the mechanisms, but the long driving question and the new concepts confused him."
+          ],
+          figs: [ { src: "media/rediscover-creativity/fig-experience-map.webp", caption: "Our experience map: stages across, the Four P's down, and the expected emotional path along the bottom (client's name blacked out)" } ] },
+        { title: "Round 2: back to empathy",
+          body: [
+            "The test sent us around the loop again. Re-empathizing with what we had seen, we amended the problem statement around two words, self-efficacy and publication. Flow theory explained his frustration: the challenge had been far above his skill. Prototype II changed four things:",
+            { list: [
+              "Scaffolding in three steps: we build while explaining, he tries with help, then he does it alone.",
+              "Smaller goals and a flexible schedule to keep him in the flow channel.",
+              "Publication: a friendly competition judged on creativity, function and effort, then presenting his cannon to his family.",
+              "Reflection afterwards: what he liked, what he would change, what he learned."
+            ] }
+          ],
+          figs: [ { src: "media/rediscover-creativity/fig-whiteboard.webp", caption: "Reworking the problem statement: self-efficacy and flow, and publishing his work (Prototype II)" } ] },
+        { title: "Round 2: the test that worked",
+          body: [
+            "We dropped the fixed goal and the competition for one broad goal: finish the cannon with motors and mount it on the tank, with help only when needed. He destroyed and rebuilt his cannon again and again in a state of flow, found and fixed problems himself, and explained his design to others, a step from mini-c towards little-c. Afterwards I took him to a live robot contest to compare his tank with the robots."
+          ] },
+        { title: "Cultivating creativity, in him and in us",
+          body: [
+            "For him, creativity grew from interest, a manageable challenge and an audience: the tank gave the work meaning, the scaffolding kept him in flow, and explaining his design made his ideas visible.",
+            "For us, the loop itself was the lesson. Our first prototype carried our own assumptions about what he knew and liked, and only testing exposed them. In my own evaluation I noticed that I often pushed back on teammates' ideas; when I held back and invited them instead, our discussions became more creative. That is openness to experience, applied to ourselves."
+          ] }
       ],
       media: [
         { type: "image", src: "media/rediscover-creativity/tank.webp", caption: "The Lego KV tank with its motorized cannon" }
@@ -420,11 +482,12 @@ window.SITE = {
         { title: "Empathy & interview", kind: "PDF · 9 pages", file: "Empathy & interview - Documentation and Evaluation.pdf", size: "0.4 MB" },
         { title: "Define & ideate", kind: "PDF · 15 pages", file: "Define & Ideate - Documentation and Evaluation_version 2.pdf", size: "0.1 MB" },
         { title: "Prototype I", kind: "PDF · 10 pages", file: "Prototype I_ Documentation & Evaluation.pdf", size: "0.7 MB" },
-        { title: "Prototype II", kind: "PDF · 8 pages", file: "Prototype II_ Documentation & Evaluation.pdf", size: "1.2 MB" },
+        { title: "Prototype II", kind: "PDF · 8 pages", file: "Prototype II_ Documentation & Evaluation.pdf", size: "1.2 MB", feature: "Prototype II",
+          note: "Shown with our client's name blacked out.", view: { pages: "media/rediscover-creativity/prototype2", n: 8, w: 1240, h: 1752 } },
         { title: "Test I", kind: "PDF · 13 pages", file: "Test I_ Documentation & Evaluation.pdf", size: "1.9 MB" },
         { title: "Test II", kind: "PDF · 7 pages", file: "Test II_ Documentation & Evaluation.pdf", size: "2.2 MB" }
       ],
-      docsNote: "These documents describe a child, so they are shared on request only."
+      docsNote: "These documents describe a child, so the originals are shared on request only. Prototype II is shown above with his name blacked out."
     },
     {
       id: "vision-vehicle", title: "Multifunctional target-tracking vehicle", org: "Introduction to Engineering (VG100) · UM-SJTU Joint Institute", date: "Sep – Dec 2024",
