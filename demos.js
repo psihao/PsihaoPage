@@ -445,12 +445,14 @@ D['coaster-seat']=function(host,K){
   host.innerHTML=`<div class="demo">
     <div class="demo-top"><span class="label live">Live model</span><span class="note">Kanonen fit · 20 point masses, 9.5 m train</span></div>
     <canvas data-k="tr" class="cv-wide" role="img" aria-label="The Kanonen loop with the train; the chosen seat is highlighted"></canvas>
-    <canvas data-k="ch" class="cv-chart" role="img" aria-label="g-force at the top of the loop for each seat"></canvas>
+    <canvas data-k="tc" class="cv-chart" role="img" aria-label="g-force felt by the chosen seat against time, with the front and back seats for comparison" style="cursor:pointer"></canvas>
+    <div class="legend"><span><i style="background:var(--accent)"></i>chosen seat</span><span><i style="background:var(--muted)"></i>front seat</span><span><i style="background:repeating-linear-gradient(90deg,var(--muted) 0 4px,transparent 4px 7px)"></i>back seat</span></div>
+    <canvas data-k="ch" class="cv-chart" role="img" aria-label="g-force at the top of the loop for each seat" style="cursor:pointer"></canvas>
     <div class="legend"><span><i style="background:var(--accent)"></i>felt through the seat (negative = lifted against the restraint)</span><span><i style="background:var(--muted)"></i>|a| / g, the report's measure</span></div>
-    <div class="controls">${slider('seat','Seat',1,20,1,1)}<div class="ctl"><span class="ctl-l"><span>Animation</span></span><div class="btnrow"><button class="btn" type="button" data-k="pp">Pause</button></div></div></div>
-    ${readout([['v','Speed over the top'],['G','Felt at the top'],['A','|a| / g'],['at','Along the track']])}
+    <div class="controls">${slider('seat','Seat',1,20,1,10)}<div class="ctl"><span class="ctl-l"><span>Animation</span></span><div class="btnrow"><button class="btn" type="button" data-k="pp">Pause</button></div></div>${slider('t','Time from loop entry',0,6,0.01,0)}</div>
+    ${readout([['pk','Peak in the loop'],['G','Felt at the top'],['v','Speed over the top'],['A','|a| / g at the top']])}
   </div>`;
-  const U=bind(host),cv=U.el('tr'),ch=U.el('ch'),pp=U.el('pp');
+  const U=bind(host),cv=U.el('tr'),tc=U.el('tc'),ch=U.el('ch'),pp=U.el('pp'),tS=U.el('t');
   const T=RC.get().kan,g=RC.g,ds=T.ds,N=20,SP=.5;
   let iTop=0;for(let i=0;i<T.n;i++)if(T.y[i]>T.y[iTop])iTop=i;const sTop=iTop*ds,kTop=T.k[iTop];
   const Y=s=>RC.at(T,T.y,s),SIN=s=>Math.sin(RC.at(T,T.th,s));
@@ -459,28 +461,48 @@ D['coaster-seat']=function(host,K){
   let lo=U_(sTop)+.01,hi=lo+2000;for(let i=0;i<50;i++){const m=(lo+hi)/2;pass(m)>1.3?lo=m:hi=m}const E=(lo+hi)/2;
   const seats=Array.from({length:N},(_,j)=>{const sf=sTop+j*SP,v2=2*(E-U_(sf));let st=0;for(let q=0;q<N;q++)st+=SIN(sf-q*SP);const at=-g*st/N,an=v2*kTop;
     return{v:Math.sqrt(v2),at,felt:(an-g)/g,A:Math.hypot(an,at)/g}});
-  const s0=T.iE*ds-1,s1=T.iX*ds+(N-1)*SP+1;let sf=s0,hold=0,QP=null;
-  function draw(){const j=U.val('seat')-1,st=seats[j];U.out('seat',`${j+1}${j===0?' · front':j===N-1?' · back':j===9||j===10?' · middle':''}`);
-    U.set('v',`${fmt(st.v,2)} m/s`);U.set('G',`${sgn(st.felt,2)} g`);U.set('A',`${fmt(st.A,2)} g`);U.set('at',`${sgn(st.at/g,2)} g`);
+  // the whole run: one speed for the rigid train, felt g for every seat at every step (t = 0 when the front seat enters the loop)
+  const dt=.002,sE=T.iE*ds,s0=sE-1,s1=T.iX*ds+(N-1)*SP+1,run={t:[],sf:[],v:[]};
+  {let s=s0,t=0;while(s<s1&&run.t.length<20000){const v=Math.sqrt(Math.max(1e-6,2*(E-U_(s))));run.t.push(t);run.sf.push(s);run.v.push(v);s+=v*dt;t+=dt}}
+  const nK=run.t.length,kE=Math.max(0,run.sf.findIndex(s=>s>=sE)),tSh=run.t[kE];for(let k=0;k<nK;k++)run.t[k]-=tSh;
+  const tA=run.t[0],tB=run.t[nK-1],kAt=t=>clamp(Math.round((t-tA)/dt),0,nK-1);
+  const GS=seats.map((_,q)=>{const a=new Float32Array(nK);for(let k=0;k<nK;k++){const i=clamp(Math.round((run.sf[k]-q*SP)/ds),0,T.n-1);a[k]=(run.v[k]*run.v[k]*T.k[i]+g*Math.cos(T.th[i]))/g}return a});
+  seats.forEach((st,q)=>{let m=-9;for(let k=0;k<nK;k++)m=Math.max(m,GS[q][k]);st.pk=m;st.kTop=clamp(run.sf.findIndex(s=>s>=sTop+q*SP),0,nK-1)});
+  tS.min=tA.toFixed(2);tS.max=tB.toFixed(2);
+  let t=tA,hold=0,QP=null,TP=null;
+  function draw(){const j=U.val('seat')-1,st=seats[j],k=kAt(t),sf=run.sf[k],v=run.v[k],Gn=GS[j][k];
+    U.out('seat',`${j+1}${j===0?' · front':j===N-1?' · back':j===9||j===10?' · middle':''}`);U.out('t',`${t>=0?'+':'−'}${fmt(Math.abs(t),2)} s`);
+    U.set('pk',`${fmt(st.pk,2)} g`);U.set('G',`${sgn(st.felt,2)} g`);U.set('v',`${fmt(st.v,2)} m/s`);U.set('A',`${fmt(st.A,2)} g`);
     const {c,w,h}=fit(cv),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),acc=css('--accent'),surf=css('--surface');
     const a=Math.max(0,T.iE-Math.round(6/ds)),b=Math.min(T.n-1,T.iX+Math.round(6/ds));let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(let i=a;i<=b;i+=5){x0=Math.min(x0,T.x[i]);x1=Math.max(x1,T.x[i]);y0=Math.min(y0,T.y[i]);y1=Math.max(y1,T.y[i])}
     const sc=Math.min((w-20)/(x1-x0),(h-36)/(y1-y0)),ox=(w-(x1-x0)*sc)/2,X=x=>ox+(x-x0)*sc,Yp=y=>h-14-(y-y0)*sc;
     const pts=[];for(let i=a;i<=b;i+=3)pts.push([X(T.x[i]),Yp(T.y[i])]);line(c,pts,mut,2.2);
     c.save();c.setLineDash([2,4]);line(c,[[X(x0),Yp(T.y[iTop])],[X(x1),Yp(T.y[iTop])]],ln,1);c.restore();txt(c,'top',X(x1),Yp(T.y[iTop])-5,{align:'right'});
-    const P=[];for(let q=0;q<N;q++){const s=sf-q*SP,i=clamp(Math.round(s/ds),0,T.n-1),th=T.th[i];P.push([X(T.x[i])-Math.sin(th)*4,Yp(T.y[i])-Math.cos(th)*4])}
+    const P=[];for(let q=0;q<N;q++){const s=sf-q*SP,i=clamp(Math.round(s/ds),0,T.n-1),th=T.th[i];P.push([X(T.x[i])-Math.sin(th)*4,Yp(T.y[i])-Math.cos(th)*4,th])}
     line(c,P,ink,3);P.forEach((p,q)=>{if(q!==j)dot(c,p[0],p[1],q===0?4:3,q===0?ink:surf,ink,1.2)});dot(c,P[j][0],P[j][1],6.5,acc,surf,2);
-    const v=Math.sqrt(Math.max(0,2*(E-U_(sf))));txt(c,`${fmt(v,1)} m/s`,w-8,16,{align:'right',color:ink});
-    // chart
-    const C=fit(ch),Q=QP=plot(C.c,C.w,C.h,{x:[.5,N+.5],y:[-.5,1.75],xt:[1,5,10,15,20],yt:[-.5,0,.5,1,1.5],xf:v=>v===1?'1 front':v===20?'20 back':String(v),yf:v=>v.toFixed(1)+' g',xl:'seat',yl:'at the top of the loop'});
+    const pj=P[j];txt(c,`${fmt(Gn,1)} g`,pj[0]-Math.sin(pj[2])*20,pj[1]-Math.cos(pj[2])*20+4,{align:'center',color:ink,weight:500});
+    txt(c,`train speed ${fmt(v,1)} m/s`,8,16,{color:ink});
+    // felt g against time for the chosen seat, with the front and back seats
+    const C2=fit(tc),R=TP=plot(C2.c,C2.w,C2.h,{x:[tA,tB],y:[-.5,4.5],xt:ticks(0,tB,6),yt:[0,1,2,3,4],xf:v=>v.toFixed(1),yf:v=>v+' g',xl:'time from loop entry (s)',yl:'felt through the seat, over time'});
+    const ser=(A,col,lw,dash)=>{const q=[];for(let i=0;i<nK;i+=3)q.push([R.X(run.t[i]),R.Y(A[i])]);q.push([R.X(run.t[nK-1]),R.Y(A[nK-1])]);line(C2.c,q,col,lw,dash)};
+    R.clip(()=>{line(C2.c,[[R.x0,R.Y(0)],[R.x1,R.Y(0)]],mut,1);ser(GS[0],mut,1.4);ser(GS[N-1],mut,1.4,[5,4]);ser(GS[j],acc,2.4)});
+    const cx=R.X(t),cy=R.Y(Gn),rt=cx>R.x1-70,kt=st.kTop,tx=R.X(run.t[kt]),ty=R.Y(GS[j][kt]);dot(C2.c,tx,ty,3.5,surf,acc,2);if(Math.abs(cx-tx)>44)txt(C2.c,'top',tx,ty-9,{align:'center',color:ink,size:11});
+line(C2.c,[[cx,R.y1],[cx,R.y0]],ink,1);dot(C2.c,cx,cy,5,acc,surf,2);
+    txt(C2.c,`${sgn(Gn,2)} g`,cx+(rt?-9:9),cy-9,{align:rt?'right':'left',color:ink,weight:500});
+    // felt g at the top, seat by seat
+    const C=fit(ch),Q=QP=plot(C.c,C.w,C.h,{x:[.5,N+.5],y:[-.5,1.75],xt:[1,5,10,15,20],yt:[-.5,0,.5,1,1.5],xf:v=>C.w<520?String(v):v===1?'1 front':v===20?'20 back':String(v),yf:v=>v.toFixed(1)+' g',xl:C.w<520?'seat (1 = front, 20 = back)':'seat',yl:'at the top of the loop, seat by seat'});
     Q.clip(()=>{line(C.c,[[Q.x0,Q.Y(0)],[Q.x1,Q.Y(0)]],mut,1);line(C.c,seats.map((s,q)=>[Q.X(q+1),Q.Y(s.A)]),mut,2,[5,4]);line(C.c,seats.map((s,q)=>[Q.X(q+1),Q.Y(s.felt)]),acc,2.2);
       seats.forEach((s,q)=>dot(C.c,Q.X(q+1),Q.Y(s.felt),q===j?5.5:2.5,acc,q===j?surf:null,2))});
     line(C.c,[[Q.X(j+1),Q.y1],[Q.X(j+1),Q.y0]],ink,1)}
-  const loop=K.loop(cv,dt=>{if(sf>=s1){hold+=dt;if(hold>.8){hold=0;sf=s0}}else{const v=Math.sqrt(Math.max(.5,2*(E-U_(sf))));sf=Math.min(s1,sf+v*dt)}draw()});
+  const loop=K.loop(cv,d=>{if(t>=tB){hold+=d;if(hold>.8){hold=0;t=tA}}else t=Math.min(tB,t+d);tS.value=t;draw()});
   const sync=()=>{pp.textContent=loop.playing?'Pause':'Play'};sync();
+  const toTop=()=>{t=run.t[seats[U.val('seat')-1].kTop];tS.value=t};
   pp.addEventListener('click',()=>{loop.playing?loop.pause():loop.play();sync()});
-  U.on('seat',()=>{if(!loop.playing){sf=sTop+(U.val('seat')-1)*SP}draw()});
-  ch.addEventListener('pointerdown',e=>{if(!QP)return;const r=ch.getBoundingClientRect(),px=e.clientX-r.left;const q=clamp(Math.round(.5+(px-QP.x0)/(QP.x1-QP.x0)*N),1,N);U.setVal('seat',q);if(!loop.playing)sf=sTop+(q-1)*SP;draw()});
-  if(K.reduce)sf=sTop;K.redraw(draw);draw();
+  U.on('seat',()=>{if(!loop.playing)toTop();draw()});
+  U.on('t',()=>{t=+tS.value;loop.pause();sync();draw()});
+  ch.addEventListener('pointerdown',e=>{if(!QP)return;const r=ch.getBoundingClientRect(),q=clamp(Math.round(.5+(e.clientX-r.left-QP.x0)/(QP.x1-QP.x0)*N),1,N);U.setVal('seat',q);if(!loop.playing)toTop();draw()});
+  tc.addEventListener('pointerdown',e=>{if(!TP)return;const r=tc.getBoundingClientRect();t=clamp(tA+(e.clientX-r.left-TP.x0)/(TP.x1-TP.x0)*(tB-tA),tA,tB);tS.value=t;loop.pause();sync();draw()});
+  if(K.reduce)toTop();K.redraw(draw);draw();
 };
 
 /* ---------------------------------------------------------------------
