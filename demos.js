@@ -100,9 +100,9 @@ function evolve(E,psi0,t){const n=E.vals.length,re=new Array(n).fill(0),im=new A
    vehicle and a 1.7 kg load, drums 28 mm across.
    This model's own estimates: each frame is 1.4 kg with its center of
    mass 20 mm outside its wheel and 150 mm up; a planted leg tilts the
-   vehicle 6 degrees about that frame's wheel; a hanging frame sags
-   46.6 mm x (L / 446)^3, so that at full extension the tilt makes up the
-   sag and the wheel lands level, as the inclination system intends.
+   vehicle about 6 degrees about that frame's wheel, which moves the center
+   of mass back over the supports. The frames extend in a straight line:
+   the bending of the slide is not modelled.
    Coordinates: mm, the near table ends at x = 0 and the far one starts
    at x = 350, y up from the tabletops. Each frame is drawn in its own
    coordinates: x inward from its wheel center, y up.
@@ -125,13 +125,10 @@ D['gap-cross']=function(host,K){
   const GAP=350,SMIN=230,SMAX=446,ROD=120,SLACK=23,RMIN=25,MF=1.4,ML=1.7,MT=2*MF+ML,G=9.81,XMIN=-300,XMAX=440;
   const DEG=Math.PI/180,LEG={px:87.7,py:37,len:40.78,r:5,up:-60*DEG,down:-6*DEG}; // folds back under the plate; stops just before the deepest point, so the tilt only grows as it lowers
   const RATE={x:120,S:100,q:.4},LEGRATE=1.5;
-  let sag;
   const onT=x=>x<=0||x>=GAP;
   const NAME=['rear','front'];
   // leg linkage: bearing center (bx, by) and how far its bottom reaches below the wheel's contact line
   function leg(u){const a=lerp(LEG.up,LEG.down,u),bx=LEG.px+LEG.len*Math.sin(a),by=LEG.py-LEG.len*Math.cos(a);return{a,bx,by,depth:LEG.r-by}}
-  // the sag at full extension equals the lift from a planted leg, so the far wheel lands level at L = 446 mm
-  {const g=leg(1),k=SMAX*Math.sin(Math.atan2(g.depth,g.bx));sag=S=>k*Math.pow(S/SMAX,3)}
   /* Statics. A planted leg tilts the vehicle about its own frame's wheel and lets the other frame hang;
      if the center of mass is beyond the leg and the other wheel is on a table, the vehicle tips up
      about that wheel instead and stands on it and the leg. */
@@ -143,15 +140,14 @@ D['gap-cross']=function(host,K){
     if(own.ok||!(i?rOn:fOn))return own;
     const other=pose(x,1-i,Math.atan2(Lg.depth,S-Lg.bx),'rigid');
     return other.ok?other:own}
-  /* One pose: rotation al about the base frame's wheel. 'hang': the other frame sags unless its wheel
-     rests on a table; 'rigid': the other frame stands on its leg; 'both': both legs are down. */
+  /* One pose: rotation al about the base frame's wheel. 'hang': the other frame is held out straight and
+     its wheel counts as a support if it rests on a table; 'rigid': the other frame stands on its leg;
+     'both': both legs are down. */
   function pose(x,base,al,mode){const {S,xr,q,L0,L1,rOn,fOn,pr,pf}=x,rw=xr,fw=xr+S,both=pr&&pf;
-    const oth=1-base,othOn=oth?fOn:rOn,lift=S*Math.sin(al),dS=sag(S);
-    let dEff=0,othSup=false;
-    if(mode==='hang'){dEff=dS;if(othOn&&lift-dS<=.5){dEff=lift;othSup=true}}
-    else if(mode==='both')othSup=othOn;
+    const oth=1-base,othOn=oth?fOn:rOn,lift=S*Math.sin(al);
+    const othSup=mode==='both'?othOn:mode==='hang'&&othOn&&lift<=.5;
     const be=base?-al:al,cs=Math.cos(be),sn=Math.sin(be),Pv=[base?S:0,0],Pw=[base?fw:rw,0];
-    const fr=(i,x,y)=>[i?S-x:x,y-(i===oth?dEff:0)];
+    const fr=(i,x,y)=>[i?S-x:x,y];
     const W=p=>{const dx=p[0]-Pv[0],dy=p[1]-Pv[1];return[Pw[0]+cs*dx-sn*dy,Pw[1]+sn*dx+cs*dy]};
     // rope between the rods: |P - r1| = rr, |P - r2| = R - rr, the lower point
     const r1=fr(0,-ROD,191),r2=fr(1,-ROD,191),Dd=Math.hypot(r2[0]-r1[0],r2[1]-r1[1]),R=S+2*ROD+SLACK,rr=lerp(RMIN,R-RMIN,q);
@@ -161,8 +157,8 @@ D['gap-cross']=function(host,K){
     const bx=ML*G*sn,by=ML*G*cs,det=u1[0]*u2[1]-u2[0]*u1[1];
     const T1=(bx*u2[1]-u2[0]*by)/det,T2=(u1[0]*by-bx*u1[1])/det,th=Math.acos(clamp(u1[0]*u2[0]+u1[1]*u2[1],-1,1))/DEG;
     // center of mass in the world
-    const Pl=W(P),cR=W(fr(0,-20,150)),cF=W(fr(1,-20,150));
-    const cx=(MF*cR[0]+MF*cF[0]+ML*Pl[0])/MT,cy=(MF*cR[1]+MF*cF[1]+ML*(Pl[1]-37))/MT;
+    const Pl=W(P),cV=[(MF*(-20)+MF*(S+20)+ML*P[0])/MT,(2*MF*150+ML*P[1])/MT],cW=W(cV),cx=cW[0],cy=cW[1]-ML*37/MT;
+    const T=[Pw[0]-(cs*Pv[0]-sn*Pv[1]),Pw[1]-(sn*Pv[0]+cs*Pv[1])];   // world = T + rotation(be) * vehicle
     const sup=[];
     if(base?fOn:rOn)sup.push([Pw[0],NAME[base]+' wheel']);
     if(pr)sup.push([W(fr(0,L0.bx,-L0.depth))[0],'rear leg']);
@@ -173,15 +169,15 @@ D['gap-cross']=function(host,K){
       if(sup.length>1&&cx>=lo-.3&&cx<=hi+.3){ok=true;m=Math.min(cx-lo,hi-cx)}
       else if(cx>=(lo+hi)/2){piv=hi;dir=1;m=hi-cx;edge=sup.find(p=>p[0]===hi)[1]}
       else{piv=lo;dir=-1;m=cx-lo;edge=sup.find(p=>p[0]===lo)[1]}}
-    return{S,xr,base,oth,al,be,dEff,fr,W,L:[L0,L1],pr,pf,both,sup,cx,cy,ok,m,piv,dir,edge,P,Pl,r1,r2,R,Dd,T1,T2,th}}
+    return{S,xr,base,oth,al,be,T,cV,fr,W,L:[L0,L1],pr,pf,both,sup,cx,cy,ok,m,piv,dir,edge,P,Pl,r1,r2,R,Dd,T1,T2,th}}
   const wheelAt=(k,i)=>k.W(k.fr(i,0,0));
   const PLAN=[
     ['Phase 1 · drive up to the gap',{x:-245}],
     ['Phase 1 · winch the load back onto the rear frame',{q:0}],
     ['Phase 1 · lower the rear leg: three-point support, nose up about 6°',{l0:1}],
     ['Phase 1 · creep to the edge on the rear wheels and the leg',{x:-87.5}],
-    ['Phase 1 · extend to L = 446 mm: the front frame sags onto the far table',{S:SMAX}],
-    ['Phase 2 · raise the rear leg: the vehicle bridges the gap',{l0:0}],
+    ['Phase 1 · extend to L = 446 mm: the front wheel reaches over the far table',{S:SMAX}],
+    ['Phase 2 · raise the rear leg: the front wheel comes down on the far table',{l0:0}],
     ['Phase 2 · winch the load across: the rope peaks near 33 N mid-way',{q:1}],
     ['Phase 2 · drive until the front leg is over the far table',{x:-6}],
     ['Phase 3 · lower the front leg: tail up about 6°',{l1:1}],
@@ -191,7 +187,7 @@ D['gap-cross']=function(host,K){
     ['Phase 4 · center the load and drive on',{q:.5,x:420}]];
   let s,held=null,msg='',dims=false;
   const camT=()=>{const w=cv.getBoundingClientRect().width,Wv=w<560?840:1260;return clamp(s.xr+s.S/2,-440+Wv/2,820-Wv/2)};
-  function init(){s={xr:-280,S:SMIN,q:.5,u:[0,0],uT:[0,0],tip:null,step:-1,paused:false,wait:0,cam:0};s.cam=camT();held=null;msg='';syncLegs();playB.textContent='Play the plan'}
+  function init(){s={xr:-280,S:SMIN,q:.5,u:[0,0],uT:[0,0],tip:null,step:-1,paused:false,wait:0,cam:0,view:null,settle:null};s.cam=camT();held=null;msg='';syncLegs();playB.textContent='Play the plan'}
   function syncLegs(){host.querySelectorAll('[data-leg]').forEach(b=>b.setAttribute('aria-pressed',String(!!s.uT[+b.dataset.leg])))}
   // a move is refused if it would push a wheel that hangs below the tabletop through the side of a table
   function tryMove(f){const k0=solve(),n=Object.assign({},s,{u:s.u.slice()});f(n);const k1=solve(n);
@@ -216,12 +212,16 @@ D['gap-cross']=function(host,K){
       for(const k of ['x','S','q'])if(g[k]!==undefined&&Math.abs(s[KEY[k]]-g[k])>1e-6){busy=true;if(!MOVE[k](towards(s[KEY[k]],g[k],RATE[k]*dt))){stopPlan();break}}
       if(s.step>=0)['l0','l1'].forEach((k,i)=>{if(g[k]!==undefined){if(s.uT[i]!==g[k]){s.uT[i]=g[k];syncLegs()}if(Math.abs(s.u[i]-g[k])>1e-6)busy=true}});
       if(s.step>=0&&!busy){s.wait+=dt;if(s.wait>.55){s.wait=0;s.step++;if(s.step>=PLAN.length){stopPlan();msg='Across: all four phases done.'}}}}
-    const k=solve();
-    if(!k.ok){s.tip={k,a:0,w:.4,done:false};held=null;stopPlan()}
+    const k=solve(),tg=[k.be,k.T[0],k.T[1]];
+    if(!k.ok){s.tip={k,a:0,w:.4,done:false};held=null;stopPlan();s.settle=null;s.view=tg}
+    // when the stance changes (a wheel drops onto a table), ease the drawing into the new pose
+    if(!s.view)s.view=tg;
+    if(!s.settle&&(Math.abs(tg[0]-s.view[0])>.01||Math.hypot(tg[1]-s.view[1],tg[2]-s.view[2])>6))s.settle={from:s.view.slice(),t:0};
+    if(s.settle){s.settle.t=Math.min(1,s.settle.t+dt/.4);const e=ease(s.settle.t);s.view=tg.map((v,j)=>lerp(s.settle.from[j],v,e));if(s.settle.t>=1)s.settle=null}else s.view=tg;
     s.cam=lerp(s.cam,camT(),1-Math.exp(-4*dt));
     draw(k);status(k);
     const legsIdle=Math.abs(s.u[0]-s.uT[0])<1e-6&&Math.abs(s.u[1]-s.uT[1])<1e-6;
-    if(!held&&(s.step<0||s.paused)&&legsIdle&&!s.tip&&Math.abs(s.cam-camT())<.5)return false}
+    if(!held&&(s.step<0||s.paused)&&legsIdle&&!s.tip&&!s.settle&&Math.abs(s.cam-camT())<.5)return false}
   const Lp=K.loop(cv,step,false);
   const run=()=>{if(!Lp.playing)Lp.play()};
   const supText=k=>{const n=k.sup.map(p=>p[1]);return n.length>1?n.slice(0,-1).join(', ')+' and '+n[n.length-1]:n[0]||'nothing'};
@@ -253,19 +253,17 @@ D['gap-cross']=function(host,K){
     // vehicle
     c.save();
     if(s.tip){const t=s.tip;if(k.sup.length<2&&k.piv==null){c.translate(0,t.a*260*sc)}else{const [px,py]=P(k.piv,0);c.translate(px,py);c.rotate(k.dir*t.a);c.translate(-px,-py)}}
-    const V=(i,x,y)=>{const p=k.W(k.fr(i,x,y));return P(p[0],p[1])};
+    const vw=s.tip||!s.view?[k.be,k.T[0],k.T[1]]:s.view,vc=Math.cos(vw[0]),vs=Math.sin(vw[0]);
+    const Wd=p=>[vw[1]+vc*p[0]-vs*p[1],vw[2]+vs*p[0]+vc*p[1]];          // vehicle -> world, as drawn
+    const V=(i,x,y)=>{const p=Wd(k.fr(i,x,y));return P(p[0],p[1])};
     const path=(i,pts)=>{pts.forEach((p,j)=>{const q=V(i,p[0],p[1]);j?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1])});c.closePath()};
     const box=(i,x0,x1,y0,y1,fill,stroke,lw)=>{c.beginPath();path(i,[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=lw||1;c.stroke()}};
     const bar=(p0,p1,wd,fill,edge)=>{c.save();c.lineCap='butt';if(edge){c.strokeStyle=edge;c.lineWidth=mm(wd)+2;c.beginPath();c.moveTo(p0[0],p0[1]);c.lineTo(p1[0],p1[1]);c.stroke()}
       c.strokeStyle=fill;c.lineWidth=mm(wd);c.beginPath();c.moveTo(p0[0],p0[1]);c.lineTo(p1[0],p1[1]);c.stroke();c.restore()};
     const circ=(q,r,fill,stroke,lw)=>{c.beginPath();c.arc(q[0],q[1],Math.max(1.5,r*sc),0,TAU);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=lw||1;c.stroke()}};
     const S=k.S,DARK='#20272e';
-    // slide rail: one bar from frame to frame that bends as the far frame hangs, with the telescoping slide in the middle
-    const sp=(S+32)/3,A=V(0,-16,227),A2=V(0,-16+sp,227),B2=V(1,-16+sp,227),B=V(1,-16,227);
-    const bz=t=>{const u=1-t;return[u*u*u*A[0]+3*u*u*t*A2[0]+3*u*t*t*B2[0]+t*t*t*B[0],u*u*u*A[1]+3*u*u*t*A2[1]+3*u*t*t*B2[1]+t*t*t*B[1]]};
-    const seg=(t0,t1)=>{const o=[];for(let j=0;j<=20;j++)o.push(bz(lerp(t0,t1,j/20)));return o};
-    const pl=(pts,col,lw)=>{c.save();c.lineCap='butt';c.lineJoin='round';c.strokeStyle=col;c.lineWidth=lw;c.beginPath();pts.forEach((p,j)=>j?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.stroke();c.restore()};
-    pl(seg(0,1),mut,mm(18)+2);pl(seg(0,1),soft,mm(18));pl(seg((S/2-84)/(S+32),(S/2+116)/(S+32)),ln,mm(8));
+    // slide rail: a straight bar from frame to frame, with the telescoping slide in the middle
+    bar(V(0,-16,227),V(1,-16,227),18,soft,mut);bar(V(0,S/2-100,227),V(0,S/2+100,227),8,ln);
     // linear actuator: cylinder on the rear frame, rod clamped to the front frame
     bar(V(0,260,251),V(1,-39,251),5,mut);bar(V(0,3.5,251),V(0,260,251),12,ln,ink);box(1,-46,-32,244,258,mut);
     for(const i of [0,1]){const Lg=k.L[i];
@@ -292,15 +290,15 @@ D['gap-cross']=function(host,K){
       for(let j=0;j<10;j++){const an=rot+j*TAU/10;c.moveTo(wc[0]+Math.cos(an)*4*sc,wc[1]+Math.sin(an)*4*sc);c.lineTo(wc[0]+Math.cos(an)*16*sc,wc[1]+Math.sin(an)*16*sc)}c.stroke();c.restore();
       circ(wc,3,'#8b959e')}
     // rope: drum -> rod -> load -> rod -> drum
-    const Pc=P(k.Pl[0],k.Pl[1]);
+    const Pd=Wd(k.P),Pc=P(Pd[0],Pd[1]);
     line(c,[V(0,-69,201),V(0,-ROD,191),Pc,V(1,-ROD,191),V(1,-69,201)],acc,Math.max(1.3,2.2*sc));
     // load: 1.7 kg steel cube in its container, hanging plumb under the rope
-    const lb=P(k.Pl[0]-32,k.Pl[1]-5),lw=64*sc;line(c,[Pc,P(k.Pl[0],k.Pl[1]-5)],ink,1);
+    const lb=P(Pd[0]-32,Pd[1]-5),lw=64*sc;line(c,[Pc,P(Pd[0],Pd[1]-5)],ink,1);
     c.fillStyle=surf;c.fillRect(lb[0],lb[1],lw,lw);c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(lb[0],lb[1],lw,lw);
     c.fillStyle=mut;c.fillRect(lb[0]+6*sc,lb[1]+6*sc,52*sc,52*sc);
     if(!nar)txt(c,'1.7 kg',lb[0]+lw/2,lb[1]+lw/2+4,{align:'center',size:10,color:surf});
     // center of mass
-    const [mx,my]=P(k.cx,k.cy),col=k.ok&&!s.tip?good:warn;
+    const cd=Wd(k.cV),[mx,my]=P(cd[0],cd[1]-ML*37/MT),col=k.ok&&!s.tip?good:warn;
     c.save();c.setLineDash([4,4]);c.strokeStyle=col;c.lineWidth=1;c.beginPath();c.moveTo(mx,my);c.lineTo(mx,t0);c.stroke();c.restore();
     dot(c,mx,my,7,surf,col,2);line(c,[[mx-11,my],[mx+11,my]],col,1.5);line(c,[[mx,my-11],[mx,my+11]],col,1.5);
     // dimensions from Figure 20, drawn on the vehicle
