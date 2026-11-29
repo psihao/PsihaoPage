@@ -376,18 +376,19 @@ D['gap-check']=function(host,K){
   function drawRope(c,w,h){const o=ropeAll(),r=o.cur,ink=css('--ink'),mut=css('--muted'),acc=css('--accent'),blue=css('--blue'),good=css('--good'),surf=css('--surface'),ln=css('--line');
     const nar=w<560,L=nar?{x:0,y:0,w,h:h*.54}:{x:0,y:0,w:w*.48,h},B=nar?{x:0,y:h*.56,w,h:h*.44}:{x:w*.5,y:0,w:w*.5,h};
     // geometry, true to scale, with the two worm-gear motors above the rods
-    const top=nar?62:92,hb=Math.sqrt(Math.pow(o.R/2,2)-Math.pow(D0/2,2))+100,sc=Math.min((L.w-(nar?64:96))/D0,(L.h-top-34)/hb),x0=L.x+(L.w-D0*sc)/2,y0=L.y+top+Math.max(0,(L.h-top-34-hb*sc)/2);
+    const top=nar?78:112,hb=Math.sqrt(Math.pow(o.R/2,2)-Math.pow(D0/2,2))+100,sc=Math.min((L.w-(nar?64:96))/D0,(L.h-top-34)/hb),x0=L.x+(L.w-D0*sc)/2,y0=L.y+top+Math.max(0,(L.h-top-34-hb*sc)/2);
     const P=(x,y)=>[x0+x*sc,y0-y*sc],r1=P(0,0),r2=P(D0,0),pl=P(r.a,-r.h);
     c.save();c.setLineDash([4,4]);line(c,[r1,r2],mut,1);c.restore();
-    txt(c,`D = ${D0} mm`,(r1[0]+r2[0])/2,y0+14,{align:'center'});
-    // each motor's drum (28 mm) carries one segment: torque = T × 14 mm, against the 11 kg·cm rating
-    [[0,r.T1,ink,'rear'],[1,r.T2,blue,'front']].forEach(([i,T,col,nm])=>{const sg=i?-1:1,rod=i?r2:r1,dc=P(i?D0-46:46,30),rd=nar?12:17,q=T*1.4/G,fr=Math.min(1,q/11);
-      line(c,[rod,[dc[0]-sg*rd*.2,dc[1]+rd*.95]],acc,2);
+    txt(c,`D = ${D0} mm`,(r1[0]+r2[0])/2,y0-6,{align:'center'});
+    // each segment runs from the load over its support rod and back to its motor's 28 mm drum,
+    // which sits inward and above the rod; torque = T × 14 mm, against the 11 kg·cm rating
+    [[0,r.T1,ink,'rear'],[1,r.T2,blue,'front']].forEach(([i,T,col,nm])=>{const rod=i?r2:r1,dc=P(i?D0-158:158,64),rd=nar?12:17,q=T*1.4/G,fr=Math.min(1,q/11);
+      {const dx=rod[0]-dc[0],dy=rod[1]-dc[1],dl=Math.hypot(dx,dy),nx=-dy/dl*(i?-1:1),ny=dx/dl*(i?-1:1),tp=[dc[0]+nx*rd,dc[1]+ny*rd];line(c,[rod,tp],acc,2)}
       c.fillStyle=css('--soft');c.strokeStyle=ink;c.lineWidth=1;c.fillRect(dc[0]-rd*1.35,dc[1]-rd*1.35,rd*2.7,rd*2.7);c.strokeRect(dc[0]-rd*1.35,dc[1]-rd*1.35,rd*2.7,rd*2.7);
       c.save();c.strokeStyle=col;c.globalAlpha=.85;c.lineWidth=1.5+5*fr;c.lineCap='round';c.beginPath();c.arc(dc[0],dc[1],rd*1.35+5,-Math.PI/2-1,-Math.PI/2+1);c.stroke();c.restore();
       dot(c,dc[0],dc[1],rd,surf,ink,1.5);const an=(i?-1:1)*o.l/14;for(let k=0;k<3;k++){const a=an+k*TAU/3;line(c,[dc,[dc[0]+Math.cos(a)*rd*.85,dc[1]+Math.sin(a)*rd*.85]],ink,1.4)}dot(c,dc[0],dc[1],2.2,ink);
       // load gauge
-      const gw=nar?70:116,gx=i?Math.min(L.x+L.w-gw-4,dc[0]+rd*1.4-gw):Math.max(L.x+4,dc[0]-rd*1.4),gy=dc[1]-rd*1.35-22,gh=nar?7:9;
+      const gw=nar?70:116,gx=i?Math.min(L.x+L.w-gw-4,dc[0]-rd*1.4):Math.max(L.x+4,dc[0]+rd*1.4-gw),gy=dc[1]-rd*1.35-22,gh=nar?7:9;
       c.fillStyle=css('--soft');c.fillRect(gx,gy,gw,gh);c.fillStyle=fr>.8?css('--warn'):col;c.fillRect(gx,gy,gw*fr,gh);c.strokeStyle=ln;c.lineWidth=1;c.strokeRect(gx+.5,gy+.5,gw-1,gh-1);
       const win=(ldir>0)===(i===1),act=ldir===0?'':nar?(win?' · in':' · out'):(win?' · winds in':' · lets out'),al={align:i?'right':'left'},ax=gx+(i?gw:0);
       txt(c,nar?`${fmt(q,2)} kg·cm`:`${fmt(q,2)} of 11 kg·cm`,ax,gy-6,{...al,size:nar?10.5:11.5,color:col,weight:600});
@@ -399,6 +400,7 @@ D['gap-check']=function(host,K){
       txt(c,'slack',mx,my+sag+14,{align:'center',size:10.5,color:css('--accent-ink')})};
     if(r.slack===2){line(c,[r1,pl],acc,2);loose(r2,o.R-o.l)}else if(r.slack===1){line(c,[pl,r2],acc,2);loose(r1,o.l)}else line(c,[r1,pl,r2],acc,2);
     dot(c,r1[0],r1[1],5,surf,ink,2);dot(c,r2[0],r2[1],5,surf,ink,2);
+    if(!nar){txt(c,'rod',r1[0]-9,r1[1]+4,{align:'right',size:10});txt(c,'rod',r2[0]+9,r2[1]+4,{size:10})}
     // load
     const bw=Math.max(14,60*sc);c.fillStyle=surf;c.fillRect(pl[0]-bw/2,pl[1]+3,bw,bw);c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(pl[0]-bw/2,pl[1]+3,bw,bw);
     c.fillStyle=mut;c.fillRect(pl[0]-bw/2+3,pl[1]+6,bw-6,bw-6);
