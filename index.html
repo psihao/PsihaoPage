@@ -279,13 +279,13 @@ footer{padding-block:32px 48px;color:var(--muted);font-size:13px;border-top:1px 
 .mine{margin:0;padding-left:18px}
 .mine li{margin-top:6px}
 .team{list-style:none;margin:0;padding:0;border-top:1.5px solid var(--ink)}
-.team li{display:grid;grid-template-columns:minmax(0,11ch) minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
+.team li{display:grid;grid-template-columns:minmax(0,15ch) minmax(0,1fr);gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:15px}
 .team .nm{font-weight:600}
 .team .me .nm::after{content:"me";font-family:var(--mono);font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#fff;background:var(--accent-ink);border-radius:3px;padding:1px 5px;margin-left:8px;vertical-align:2px}
 .team .rl{color:var(--muted)}
 .team .todo{color:var(--muted);font-style:italic;opacity:.8}
 .ph-note{margin-top:10px;font-size:13px;color:var(--muted);border-left:2px dashed var(--line);padding-left:10px}
-@media (max-width:760px){.people{grid-template-columns:minmax(0,1fr)}.team li{grid-template-columns:minmax(0,1fr)}.team li .rl{margin-top:-8px}}
+@media (max-width:760px){.people{grid-template-columns:minmax(0,1fr)}.team li{grid-template-columns:minmax(0,1fr)}.team li .rl,.team li .em{margin-top:-8px}}
 .model{margin-top:26px}
 .model:first-of-type{margin-top:0}
 .model-head{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
@@ -364,6 +364,53 @@ footer{padding-block:32px 48px;color:var(--muted);font-size:13px;border-top:1px 
 .vt-cam canvas{width:100%;border-radius:6px;display:block}
 .vt-top{aspect-ratio:1/1;border-radius:6px;cursor:crosshair;touch-action:none}
 @media (max-width:700px){.vt{grid-template-columns:minmax(0,1fr)}.vt-cam{grid-template-columns:1fr 1fr}}
+/* the report / poster shown inline after the team */
+.pv{container-type:inline-size}
+.pv-strip{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;height:min(78vh,780px,calc((100cqw - 6px) / var(--ar,.707) + 12px));padding:2px 2px 10px;overscroll-behavior-x:contain;scrollbar-width:thin;border-radius:4px}
+.pv-strip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.pv-page{flex:0 0 auto;height:100%;aspect-ratio:var(--ar,.707);margin:0;scroll-snap-align:start;background:#fff;border:1px solid var(--line);border-radius:3px;overflow:hidden}
+.pv-page img{display:block;width:100%;height:100%;object-fit:contain;cursor:zoom-in}
+.pv-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.pv-bar .sp{flex:1}
+.pv-n{font:12.5px var(--mono);color:var(--muted);min-width:5.5em;text-align:center;font-variant-numeric:tabular-nums}
+@media (max-width:420px){.pv-bar{gap:6px}.pv-bar .btn.sm{padding:8px 9px;font-size:12.5px}.pv-n{min-width:4.4em}}
+/* project structure: numbered steps with formulas, results and figures */
+.sec-sub{color:var(--muted);max-width:72ch;margin:-4px 0 4px;font-size:15.5px}
+.flow{list-style:none;margin:20px 0 0;padding:0}
+.flow>li{position:relative;display:grid;grid-template-columns:34px minmax(0,1fr);gap:0 16px;padding-bottom:34px}
+.flow>li::before{content:"";position:absolute;left:16px;top:40px;bottom:6px;width:2px;background:var(--line)}
+.flow>li:last-child{padding-bottom:0}.flow>li:last-child::before{display:none}
+.st-n{width:34px;height:34px;border-radius:50%;border:2px solid var(--ink);display:flex;align-items:center;justify-content:center;font:600 14px/1 var(--mono);background:var(--bg)}
+.st-b h3{font-family:var(--display);font-size:20px;font-stretch:106%;line-height:1.25;margin:5px 0 0}
+.st-g{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin-top:6px}
+.st-g.has-f{grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);align-items:start}
+@media (max-width:760px){.st-g.has-f{grid-template-columns:minmax(0,1fr)}.flow>li{grid-template-columns:28px minmax(0,1fr);gap:0 12px}.st-n{width:28px;height:28px;font-size:12.5px}.flow>li::before{left:13px;top:34px}}
+.st-t p{margin:10px 0 0;max-width:68ch}
+.st-g:not(.has-f) .st-t{max-width:760px}
+@media (max-width:560px){.flow>li{grid-template-columns:26px minmax(0,1fr);gap:0 10px;padding-bottom:22px}.flow>li+li{border-top:1px solid var(--line);padding-top:18px}.flow>li::before{display:none}.st-b{display:contents}.st-n{width:26px;height:26px;font-size:12px;margin-top:3px}.st-b h3{font-size:18.5px}.st-g{grid-column:1/-1}}
+.eq{margin:12px 0 0;padding:10px 14px;background:var(--soft);border-radius:6px;overflow-x:auto;overflow-y:hidden;font-size:16px;line-height:1.4;display:flex;flex-wrap:wrap;align-items:center;gap:8px 2.4em}
+.eq>.tex{max-width:100%;padding:2px 0}
+@media (max-width:560px){.eq{font-size:14.5px;padding:9px 12px;gap:8px 1.6em}}
+.katex{font-size:1.1em}
+.eq .katex{font-size:1.2em}
+.eq .katex-display{margin:0;text-align:left}
+.eq .katex-display>.katex{text-align:left}
+.eq-l{flex:0 0 100%;display:block;font:11px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.tex{font-family:var(--mono);font-size:.88em;color:var(--muted)}
+.tex.ok{font-family:inherit;font-size:inherit;color:inherit}
+.stats{display:flex;flex-wrap:wrap;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-top:14px}
+.stats div{flex:1 1 132px;background:var(--surface);padding:9px 12px}
+.stats b{display:block;font:500 17px/1.25 var(--mono);font-variant-numeric:tabular-nums}
+.stats span{display:block;font-size:12.5px;color:var(--muted);margin-top:2px;line-height:1.35}
+.st-note{font-size:14px;color:var(--muted);border-left:3px solid var(--line);padding-left:10px}
+.st-f{display:grid;gap:14px}
+.st-f figure{margin:0;min-width:0}
+.st-f img{display:block;width:100%;height:auto;border-radius:6px;border:1px solid var(--line);background:#fff;cursor:zoom-in}
+.st-f figcaption{font-size:13px;color:var(--muted);margin-top:6px}
+/* team: names and email addresses */
+.team .em{color:var(--muted);font-size:14px;word-break:break-all;text-decoration:none}
+.team .em:hover{color:var(--accent-ink);text-decoration:underline}
+.people h3.gap{margin-top:24px}
 </style>
 </head>
 <body>
@@ -566,12 +613,58 @@ function mediaHTML(it){const m=it.media||[];if(!m.length)return'';
   if(imgs.length)h+=`<div class="block gallery${imgs.length===1?' one':''}">${imgs.map(x=>`<figure><img src="${esc(x.src)}" alt="${esc(x.caption||it.title)}" loading="lazy" data-full="${esc(x.src)}">${x.caption?`<figcaption>${esc(x.caption)}</figcaption>`:''}</figure>`).join('')}</div>`;
   return h}
 
-function peopleHTML(it){const ph=S.showPlaceholders,team=it.team||[],role=it.role||[];
-  if(!team.length&&!role.length)return'';
+function peopleHTML(it,k){const ph=S.showPlaceholders,team=it.team||[],role=it.role||[],adv=it.advisors||[];
+  const advSlot=adv.length>0||(ph&&(k==='projects'||k==='experience'));
+  if(!team.length&&!role.length&&!advSlot)return'';
+  const person=m=>`<li class="${m.me?'me':''}"><span class="nm">${esc(m.name)}</span>${m.email?`<a class="em" href="mailto:${esc(m.email)}">${esc(m.email)}</a>`:(ph?'<span class="todo">email to be added</span>':'<span></span>')}</li>`;
   const mine=role.length?`<div><h3>My part</h3><ul class="mine">${role.map(x=>`<li>${x}</li>`).join('')}</ul></div>`
-    :(ph?`<div><h3>My part</h3><p class="ph-note">To fill in: a few bullets on what you did (<code>role</code> in content.js).</p></div>`:'');
-  const list=team.length?`<div><h3>Team</h3><ul class="team">${team.map(m=>`<li class="${m.me?'me':''}"><span class="nm">${esc(m.name)}</span>${m.role?`<span class="rl">${esc(m.role)}</span>`:(ph?'<span class="todo">role to be added</span>':'<span></span>')}</li>`).join('')}</ul></div>`:'';
-  return `<section class="dsec" aria-labelledby="h-people"><h2 id="h-people">Team &amp; my part</h2><div class="people${mine&&list?'':' one'}">${mine}${list}</div></section>`}
+    :(ph&&k==='projects'?`<div><h3>My part</h3><p class="ph-note">To fill in: a few bullets on what you did (<code>role</code> in content.js).</p></div>`:'');
+  const AL=it.advisorLabel||'Advisor',solo=!team.length&&!role.length&&!mine,advH=advSlot?`${solo?'':`<h3>${adv.length>1?AL+'s':AL}</h3>`}${adv.length?`<ul class="team">${adv.map(person).join('')}</ul>`:'<p class="ph-note">To fill in: <code>advisors: [{ name, email }]</code> in content.js.</p>'}`:'';
+  const teamH=team.length?`<h3${advH?' class="gap"':''}>Team</h3><ul class="team">${team.map(person).join('')}</ul>`:'';
+  const right=advH||teamH?`<div>${advH}${teamH}</div>`:'';
+  const head=team.length||role.length?'Team &amp; my part':esc(adv.length>1?AL+'s':AL);
+  return `<section class="dsec" aria-labelledby="h-people"><h2 id="h-people">${head}</h2><div class="people${mine&&right?'':' one'}">${mine}${right}</div></section>`}
+
+/* ---------- math: TeX in content.js, rendered by KaTeX 0.16.9 (vendor/katex, with its fonts); loaded only on pages that use it ---------- */
+const KATEX_DIR='vendor/katex/';let katexP=null;
+function loadKatex(){if(window.katex&&document.querySelector('link[data-katex]'))return Promise.resolve(window.katex);
+  if(!katexP){const css=new Promise(res=>{const l=document.createElement('link');l.rel='stylesheet';l.href=KATEX_DIR+'katex.min.css';l.dataset.katex='';l.onload=l.onerror=()=>res();document.head.appendChild(l)});
+    const js=window.katex?Promise.resolve(window.katex):new Promise((res,rej)=>{const sc=document.createElement('script');sc.src=KATEX_DIR+'katex.min.js';sc.async=true;sc.onload=()=>window.katex?res(window.katex):rej(new Error('katex'));sc.onerror=()=>rej(new Error('katex'));document.head.appendChild(sc)});
+    katexP=Promise.all([js,css]).then(([kx])=>kx).catch(e=>{katexP=null;throw e})}
+  return katexP}
+function typeset(root){const els=[...root.querySelectorAll('[data-tex]')];if(!els.length)return;
+  loadKatex().then(kx=>els.forEach(el=>{if(!el.isConnected)return;try{el.innerHTML=kx.renderToString(el.dataset.tex,{displayMode:el.classList.contains('eq-m'),throwOnError:false});el.classList.add('ok')}catch(e){}})).catch(()=>{})}
+/* text with $inline math$; html=true keeps HTML written in content.js */
+const inl=(t,html)=>String(t==null?'':t).split(/(\$[^$]+\$)/).map(p=>/^\$[^$]+\$$/.test(p)?`<span class="tex" data-tex="${esc(p.slice(1,-1))}">${esc(p.slice(1,-1))}</span>`:(html?p:esc(p))).join('');
+
+/* ---------- the report or poster, shown inline right after the team ---------- */
+function paperHTML(it){const docs=it.docs||[],i=docs.findIndex(d=>d.feature&&d.view);if(i<0)return'';
+  const d=docs[i],v=d.view,ttl=typeof d.feature==='string'?d.feature:'The report';
+  return `<section class="dsec" aria-labelledby="h-paper"><h2 id="h-paper">${esc(ttl)} <span class="label">${esc(d.kind||(v.n+' pages'))}</span></h2>
+    <div class="pv" style="--ar:${(v.w/v.h).toFixed(4)}" data-doc="${i}">
+      <div class="pv-strip" tabindex="0" role="region" aria-label="${esc(d.title)}. Scroll sideways to turn the pages.">${Array.from({length:v.n},(_,n)=>`<figure class="pv-page"><img data-src="${esc(v.pages)}/${pad2(n+1)}.webp" width="${v.w}" height="${v.h}" alt="${esc(d.title)}, page ${n+1}" draggable="false"></figure>`).join('')}</div>
+      <div class="pv-bar">${v.n>1?`<button class="btn sm" type="button" data-pv="-1" aria-label="Previous page">←</button><span class="pv-n" aria-live="polite">1 / ${v.n}</span><button class="btn sm" type="button" data-pv="1" aria-label="Next page">→</button>`:''}<span class="sp"></span><button class="btn sm" type="button" data-pvfull>Full screen</button><button class="btn sm ghost" type="button" data-req="${i}">Request file</button></div>
+    </div></section>`}
+function mountPaper(pv,it){const strip=pv.querySelector('.pv-strip'),imgs=[...strip.querySelectorAll('img')],n=imgs.length,cnt=pv.querySelector('.pv-n'),doc=it.docs[+pv.dataset.doc],fb=pv.querySelector('[data-pvfull]');
+  const load=im=>{if(im.dataset.src){im.src=im.dataset.src;im.removeAttribute('data-src')}};
+  if('IntersectionObserver'in window){const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){load(e.target);io.unobserve(e.target)}}),{root:strip,rootMargin:'0px 150% 0px 150%'});imgs.forEach(im=>io.observe(im));CLEAN.push(()=>io.disconnect())}else imgs.forEach(load);
+  const step=()=>{const f=strip.firstElementChild;return f?f.getBoundingClientRect().width+12:1};
+  const at=()=>Math.max(0,Math.min(n-1,Math.round(strip.scrollLeft/step())));
+  const cur=()=>strip.scrollLeft>=strip.scrollWidth-strip.clientWidth-2?n-1:at();
+  let raf=0;strip.addEventListener('scroll',()=>{if(raf)return;raf=requestAnimationFrame(()=>{raf=0;if(cnt)cnt.textContent=`${cur()+1} / ${n}`})},{passive:true});
+  pv.querySelectorAll('[data-pv]').forEach(b=>b.addEventListener('click',()=>{const t=Math.max(0,Math.min(n-1,at()+ +b.dataset.pv));strip.scrollTo({left:t*step(),behavior:reduce?'auto':'smooth'})}));
+  fb.addEventListener('click',()=>openPages(it,doc,fb,cur()));
+  imgs.forEach((im,j)=>im.addEventListener('click',()=>openPages(it,doc,fb,j)))}
+
+/* ---------- project structure: the steps of the work, with formulas, results and figures ---------- */
+function structureHTML(it){const st=it.structure||[];if(!st.length)return'';
+  const eqs=t=>[].concat(t).map(s=>`<div class="tex eq-m" data-tex="${esc(s)}">${esc(s)}</div>`).join('');
+  const body=b=>[].concat(b||[]).map(x=>typeof x==='string'?`<p>${inl(x,true)}</p>`:x&&x.tex?`<div class="eq">${x.label?`<span class="eq-l">${esc(x.label)}</span>`:''}${eqs(x.tex)}</div>`:'').join('');
+  const stats=r=>r&&r.length?`<div class="stats">${r.map(x=>`<div><b>${inl(x&&x.v!=null?x.v:x,false)}</b>${x&&x.l?`<span>${inl(x.l,false)}</span>`:''}</div>`).join('')}</div>`:'';
+  const figs=f=>`<div class="st-f">${f.map(x=>`<figure><img src="${esc(x.src)}" alt="${esc(x.alt||String(x.caption||'').replace(/\$/g,''))}" loading="lazy" data-full="${esc(x.src)}">${x.caption?`<figcaption>${inl(x.caption,false)}</figcaption>`:''}</figure>`).join('')}</div>`;
+  return `<section class="dsec" aria-labelledby="h-struct"><h2 id="h-struct">${esc(it.structureTitle||'Project structure')}</h2>${it.structureIntro?`<p class="sec-sub">${inl(it.structureIntro,true)}</p>`:''}
+    <ol class="flow">${st.map((x,i)=>{const f=x.figs||[];return `<li><span class="st-n" aria-hidden="true">${i+1}</span><div class="st-b"><h3>${inl(x.title,false)}</h3>
+      <div class="st-g${f.length?' has-f':''}"><div class="st-t">${body(x.body)}${stats(x.results)}${x.note?`<p class="st-note">${inl(x.note,true)}</p>`:''}</div>${f.length?figs(f):''}</div></div></li>`}).join('')}</ol></section>`}
 
 const KIND={pdf:'PDF',m:'M',pptx:'PPT',ppt:'PPT',csv:'CSV',xlsx:'XLS',xls:'XLS',docx:'DOC',zip:'ZIP',py:'PY',ino:'INO',stl:'STL',step:'STEP'};
 function docKind(d){const e=((d.file||'').split(',')[0].trim().split('.').pop()||'').toLowerCase();return d.code?'CODE':(KIND[e]||'FILE')}
@@ -600,8 +693,10 @@ function renderDetail({it,k,label,i}){view='detail';
     ${it.summary?`<p class="lede">${esc(it.summary)}</p>`:''}
     ${(it.tags||[]).length?`<div class="tags">${it.tags.map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>`:''}
     ${intro.length||hl?`<div class="block prose intro">${intro.map(p=>`<p>${p}</p>`).join('')}${hl}</div>`:''}
-    ${peopleHTML(it)}
+    ${peopleHTML(it,k)}
+    ${paperHTML(it)}
     ${modelsHTML(it)}
+    ${structureHTML(it)}
     ${media?`<section class="dsec" aria-labelledby="h-media"><h2 id="h-media">Photos &amp; video</h2>${media}</section>`:''}
     ${docsHTML(it)}
     ${(it.links||[]).length?`<div class="block linkrow">${it.links.map(l=>`<a class="btn" href="${esc(l.href)}"${/^#/.test(l.href)?'':' target="_blank" rel="noopener"'}>${esc(l.label)}${/^#/.test(l.href)?'':' ↗'}</a>`).join('')}</div>`:''}
@@ -613,7 +708,9 @@ function renderDetail({it,k,label,i}){view='detail';
     if(!f){host.innerHTML=`<div class="hint">No model called <code>${esc(host.dataset.demo)}</code> in demos.js yet.</div>`;return}
     try{f(host,kit())}catch(e){console.error(e);host.innerHTML='<div class="hint">This model could not start in this browser.</div>'}});
   app.querySelectorAll('.cad-host').forEach(el=>mountModel(el,(it.media||[])[+el.dataset.i]));
-  app.querySelectorAll('.gallery img').forEach(img=>img.addEventListener('click',()=>openLightbox(img.dataset.full,img.alt)));
+  app.querySelectorAll('.gallery img,.st-f img').forEach(img=>img.addEventListener('click',()=>openLightbox(img.dataset.full,img.alt)));
+  app.querySelectorAll('.pv').forEach(pv=>mountPaper(pv,it));
+  typeset(app);
   app.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{const d=it.docs[+b.dataset.view];d.code?openCode(it,d,b):openPages(it,d,b)}));
   app.querySelectorAll('[data-req]').forEach(b=>b.addEventListener('click',()=>openRequest(it,it.docs[+b.dataset.req],b)));
 }
@@ -629,7 +726,7 @@ function openModal(html,cls,label,opener){closeModal();const d=document.createEl
 function closeModal(){if(MODAL){const m=MODAL;MODAL=null;m.close()}}
 function openLightbox(src,alt){const d=openModal(`<img src="${esc(src)}" alt="${esc(alt)}">`,'lightbox',alt||'Image');d.addEventListener('click',closeModal)}
 const pad2=n=>String(n).padStart(2,'0');
-function openPages(it,doc,opener){const v=doc.view;
+function openPages(it,doc,opener,start){const v=doc.view;
   const imgs=Array.from({length:v.n},(_,i)=>`<img src="${esc(v.pages)}/${pad2(i+1)}.webp" width="${v.w}" height="${v.h}" alt="${esc(doc.title)}, page ${i+1}" loading="${i<2?'eager':'lazy'}" draggable="false">`).join('');
   const d=openModal(`<div class="sheet"><header><b>${esc(doc.title)}</b><span class="vp" aria-live="polite">1 / ${v.n}</span><button class="xbtn" type="button" data-close aria-label="Close">×</button></header>
     <div class="vbody">${imgs}</div>
@@ -637,6 +734,7 @@ function openPages(it,doc,opener){const v=doc.view;
   const vb=d.querySelector('.vbody'),vp=d.querySelector('.vp'),seen=new Map();
   if('IntersectionObserver'in window){const io=new IntersectionObserver(es=>{es.forEach(e=>seen.set(e.target,e.intersectionRatio));let best=null,br=0;seen.forEach((r,el)=>{if(r>br){br=r;best=el}});if(best)vp.textContent=(1+[...vb.children].indexOf(best))+' / '+v.n},{root:vb,threshold:[0,.25,.5,.75,1]});
     vb.querySelectorAll('img').forEach(im=>io.observe(im));}
+  if(start>0){const t=vb.children[start];if(t){t.loading='eager';vb.scrollTop+=t.getBoundingClientRect().top-vb.getBoundingClientRect().top-14}}
   d.querySelector('[data-req]').addEventListener('click',()=>openRequest(it,doc,opener))}
 function hlMatlab(line){const KW=/^(function|end|if|else|elseif|for|while|return|break|continue|switch|case|otherwise|try|catch|global|persistent)$/;
   let out='',i=0,n=line.length;const prevSig=()=>{for(let j=i-1;j>=0;j--){const c=line[j];if(c!==' '&&c!=='\t')return c}return''};

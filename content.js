@@ -52,16 +52,25 @@ window.SITE = {
   },
 
   /* ------------------------------ PROJECTS ------------------------------
-     Project pages show, in order: intro → my part + team → interactive
-     models → photos → documents & code.
-       intro   paragraphs under the title
-       role    bullets: what I did
-       team    [{name, role, me:true}] — leave role "" if not filled in yet
-       demos   [{id, title, caption}] — id picks a built-in model from demos.js
-       docs    documents & code. With "view" the pages can be read on the site;
-               without it the file is listed and visitors can request it.
-               {title, kind, file, size, view:{pages:"media/x/report", n:33, w:1240, h:1754}}
-               {title, kind, file, size, code:"media/x/code/file.m.txt"}
+     Project pages show, in order: intro → my part, advisor and team → the
+     report or poster (inline, swipe through the pages) → interactive models
+     → project structure → photos → documents & code.
+       intro      paragraphs under the title
+       role       bullets: what I did (shown as "My part")
+       team       [{name, email, me:true}] — email is optional
+       advisors   [{name, email}] — advisor or instructor; experience items can
+                  have it too. advisorLabel:"Instructor" changes the heading.
+       demos      [{id, title, caption}] — id picks a built-in model from demos.js
+       structure  the steps of the work, shown after the models. Each step:
+                  {title, body:["paragraph with $inline TeX$", {tex:"display TeX"}],
+                   results:[{v:"7.56 g", l:"what the number is"}], note:"...",
+                   figs:[{src:"media/x/fig.webp", caption:"..."}]}
+                  structureIntro: one sentence above the steps
+       docs       documents & code. With "view" the pages can be read on the site;
+                  without it the file is listed and visitors can request it.
+                  feature:"The report" also shows that document inline after the team.
+                  {title, kind, file, size, view:{pages:"media/x/report", n:33, w:1240, h:1754}}
+                  {title, kind, file, size, code:"media/x/code/file.m.txt"}
   ------------------------------------------------------------------------ */
   projects: [
     {
@@ -80,11 +89,12 @@ window.SITE = {
       ],
       role: [],
       team: [
-        { name: "Sihao Peng", role: "", me: true },
-        { name: "Chloé Tan", role: "" },
-        { name: "Jiheng Luan", role: "" },
-        { name: "Ali El Malti", role: "Machined the supporting rods" }
+        { name: "Sihao Peng", email: "psihao@umich.edu", me: true },
+        { name: "Chloé Tan", email: "chloe.tan@epfl.ch" },
+        { name: "Jiheng Luan", email: "luanjiheng5620@gmail.com" },
+        { name: "Ali El Malti", email: "ali.elmalti@epfl.ch" }
       ],
+      advisors: [],
       demos: [
         { id: "gap-cross", title: "Cross the gap",
           caption: "Side view with the report's gap and masses (2.8 kg vehicle, 1.7 kg load); the geometry is simplified. The vehicle stays up only while its center of mass, the crosshair, stays between support points that are on a table. Play the four-phase plan, or drive it yourself: let the front frame overhang before winching the counterweight back and it tips." }
@@ -100,7 +110,7 @@ window.SITE = {
         { type: "image", src: "media/gap-crossing/contracted.webp", caption: "Folded to fit the 50 × 30 × 30 cm limit" }
       ],
       docs: [
-        { title: "Design report", kind: "Report · 24 pages", file: "VM250Report.pdf", size: "13.7 MB",
+        { title: "Design report", kind: "Report · 24 pages", file: "VM250Report.pdf", size: "13.7 MB", feature: "The design report",
           view: { pages: "media/gap-crossing/report", n: 24, w: 1240, h: 1754 } }
       ]
     },
@@ -125,27 +135,71 @@ window.SITE = {
         "Simulated drag and lift on a moving magnetic dipole in MATLAB and analyzed how both depend on speed."
       ],
       team: [
-        { name: "Lixing Ding", role: "" },
-        { name: "Chengling Jiang", role: "" },
-        { name: "Sihao Peng", role: "Image-method model; MATLAB simulation of lift and drag", me: true },
-        { name: "Shangrong Yang", role: "" }
+        { name: "Lixing Ding", email: "" },
+        { name: "Chengling Jiang", email: "fireworks_579@sjtu.edu.cn" },
+        { name: "Sihao Peng", email: "psihao@umich.edu", me: true },
+        { name: "Shangrong Yang", email: "andy_yang2005@sjtu.edu.cn" }
       ],
+      advisors: [],
       demos: [
         { id: "maglev-wake", title: "The image wake",
           caption: "Every instant of motion leaves a pair of opposite image dipoles in the plate, and the pairs sink at speed w. Slow down and each pair cancels itself; speed up and the wake flattens into a mirror image that pushes the magnet up. Switch to Kick to shove the magnet vertically: the wake records the bounce, and the lift pulls the magnet back." },
         { id: "maglev-design", title: "Size the lab train",
           caption: "Lift-off speed from the closed-form lift in the report; drag from the same image wake. The defaults are the report's design: eight 0.01 A·m² magnets, 100 g, a 1.35 mm gap over 5 mm aluminium." }
       ],
+      structureIntro: "The report builds one model, a magnetic dipole above a thin conducting plate, and then uses it for both the levitation and the propulsion of a lab-scale train.",
+      structure: [
+        { title: "Eddy currents in a thin plate",
+          body: [
+            "Inside a plate much thinner than the skin depth, Faraday's law and Ampère's law, taken around a loop that passes through the plate, combine into one equation for the vector potential parallel to the plate:",
+            { tex: ["\\frac{\\partial}{\\partial t}\\big(A_\\parallel+A'_\\parallel\\big)=w\\,\\frac{\\partial A_\\parallel}{\\partial z}", "w=\\frac{2}{\\mu_0\\sigma\\delta}"] },
+            "$A'$ is the magnet's potential and $A$ that of the eddy currents. The constant $w$ has the units of a speed and sets every speed scale that follows."
+          ],
+          results: [ { v: "8.4 m/s", l: "$w$ for a 5 mm aluminium plate" } ],
+          figs: [ { src: "media/maglev/fig-contour.webp", caption: "The loop used for Ampère's law (report, Figure 1)" } ] },
+        { title: "Images that sink into the plate",
+          body: [
+            "Following Reitz (1970), when the magnet jumps, the plate responds as if two image sources appeared below it: an opposite image of where the magnet was and a matching image of where it is. The images then sink at speed $w$, which is how the eddy currents decay:",
+            { tex: ["A=f_1(x,y,\\zeta)-f_2(x,y,\\zeta)", "\\zeta=z+z_0+wt"] },
+            "Smooth motion is a chain of tiny jumps, so a moving magnet trails a wake of image pairs. Model 1 draws this wake."
+          ],
+          figs: [ { src: "media/maglev/fig-image-jump.webp", caption: "The two images after one sudden jump (report, Figure 2)" }, { src: "media/maglev/fig-images-sketch.webp", caption: "The wake of image pairs behind a moving dipole (report, Figure 3)" } ] },
+        { title: "Lift and drag from the wake",
+          body: [
+            "Adding up the force of every image pair, $\\mathbf F=\\nabla(\\mathbf m\\cdot\\mathbf B)$, and turning the sum into an integral gives closed forms at a steady speed $v$:",
+            { tex: ["F_L=F_0\\left(1-\\frac{w}{\\sqrt{w^2+v^2}}\\right)", "F_D=F_0\\,\\frac{wv\\,(3w^2+8v^2)}{4w^4+11w^2v^2+4v^4}", "F_0=\\frac{3\\mu_0m^2}{32\\pi z_0^4}"] },
+            "Lift rises with speed towards $F_0$, the pull of a perfect mirror image, while drag peaks at a low speed and then falls. A direct sum over 1,000 image pairs in MATLAB matches the closed forms."
+          ],
+          figs: [ { src: "media/maglev/fig-coefficients.webp", caption: "Lift (blue) and drag (red) coefficients against $r=v/w$ (report, Figure 4)" }, { src: "media/maglev/fig-validation.webp", caption: "Closed forms against the direct image sum (report, Figure 5)" } ] },
+        { title: "Does the levitation hold after a kick?",
+          body: [
+            "A vertical kick breaks the steady pattern of images, so the force depends on the whole history of the motion and has no closed form. We simulated it directly: every time step adds two images and moves all of them down by $w\\,dt$, and the nearest 200 pairs are summed with the per-pair lift",
+            { tex: "\\begin{aligned}\\Delta F_L=\\frac{\\mu_0m^2}{4\\pi}\\Big[\\,&15(2z_0+nw\\tau)^3\\Big(\\frac{1}{r_1^7}-\\frac{1}{r_2^7}\\Big)\\\\&-9(2z_0+nw\\tau)\\Big(\\frac{1}{r_1^5}-\\frac{1}{r_2^5}\\Big)\\Big]\\end{aligned}" },
+            "At 60 m/s with $w=5$ m/s, a 0.3 m/s kick sets up an oscillation that keeps its amplitude: the lift always pulls the magnet back. With vertical damping it settles to the cruise height."
+          ],
+          results: [ { v: "60 m/s", l: "cruise speed" }, { v: "0.3 m/s", l: "vertical kick" }, { v: "200", l: "image pairs summed" } ],
+          figs: [ { src: "media/maglev/fig-simulation.webp", caption: "Snapshot: the dipole (red) and its sinking images (report, Figure 6)" }, { src: "media/maglev/fig-oscillation.webp", caption: "Height and acceleration after the kick (report, Figure 7)" }, { src: "media/maglev/fig-damped.webp", caption: "The same kick with damping (report, Figure 8)" } ] },
+        { title: "A lab-scale train",
+          body: [
+            "Eight 0.01 A·m² magnets under a 100 g chassis glide over a 5 mm aluminium plate. Setting the lift of all eight equal to the weight gives the speed needed to float at a gap $z_0$:",
+            { tex: ["v_0=\\frac{2}{\\mu_0\\sigma\\delta}\\sqrt{\\frac{1}{\\left(1-kz_0^4\\right)^2}-1}", "k=\\frac{4\\pi Mg}{3\\mu_0m_0^2}"] },
+            "Propulsion reuses the model. Three-phase coils on both sides of a vertical aluminium board make a travelling field, approximated by a row of dipoles 3 cm apart moving at $v_1=3lf$. Their pull against the drag of the magnets gives the equation of motion:",
+            { tex: "\\begin{aligned}M\\frac{dv}{dt}=\\,&\\frac{30\\,\\mu_0m_1^2}{32\\pi z_1^4}K_D\\!\\Big(\\frac{v_1-v}{w}\\Big)\\\\&-\\frac{8\\,\\mu_0m_0^2}{32\\pi z_0^4}K_D\\!\\Big(\\frac{v}{w}\\Big)\\end{aligned}" }
+          ],
+          results: [ { v: "4.29 m/s", l: "lift-off speed at a 1.35 mm gap" }, { v: "≈ 700 Hz", l: "coil frequency" }, { v: "2.5 s", l: "to reach cruise speed" }, { v: "10.2 W", l: "drag power; about 100 W at 10% efficiency" } ],
+          note: "Model 2 recomputes these numbers. It uses Reitz's thin-plate ratio $F_D/F_L=w/v$ for the drag, which gives about 8 W instead of 10.2 W.",
+          figs: [ { src: "media/maglev/fig-design.webp", caption: "Design sketch: magnets under the chassis, coils beside a vertical board (report, Figure 9)" }, { src: "media/maglev/fig-coils.webp", caption: "Three-phase coil layout (report, Figure 10)" }, { src: "media/maglev/fig-speed.webp", caption: "Speed against time from the equation of motion (report, Figure 13)" } ] },
+        { title: "What we concluded",
+          body: [
+            "One dipole-and-plate model explains lift and drag, shows that levitation survives a kick, and sizes a train that floats at about 4.3 m/s, reaches that speed in 2.5 s and needs roughly 100 W: small enough for a teaching lab.",
+            "The weak points are the rough approximation of the coils by dipoles, a light train that is easy to disturb, and the energy that eddy currents always waste."
+          ] }
+      ],
       media: [
-        { type: "bilibili", id: "BV1fXmcBQEY6", caption: "Validation run of the image-method simulation" },
-        { type: "image", src: "media/maglev/fig-validation.webp", caption: "Lift and drag coefficients: closed form vs. discrete image sum" },
-        { type: "image", src: "media/maglev/fig-oscillation.webp", caption: "Height after a vertical kick: the lift holds the magnet in a steady oscillation" },
-        { type: "image", src: "media/maglev/fig-damped.webp", caption: "The same kick with vertical damping" },
-        { type: "image", src: "media/maglev/fig-images-sketch.webp", caption: "Sketch of the image-pair construction" },
-        { type: "image", src: "media/maglev/fig-simulation.webp", caption: "Snapshot of the simulation: dipole and receding images" }
+        { type: "bilibili", id: "BV1fXmcBQEY6", caption: "Validation run of the image-method simulation" }
       ],
       docs: [
-        { title: "Project report", kind: "Report · 33 pages", file: "Vp260_Project.pdf", size: "1.9 MB",
+        { title: "Project report", kind: "Report · 33 pages", file: "Vp260_Project.pdf", size: "1.9 MB", feature: "The report",
           view: { pages: "media/maglev/report", n: 33, w: 1240, h: 1754 } },
         { title: "VP260ImageMethod.m", kind: "MATLAB · vertical-kick simulation", file: "VP260ImageMethod.m", size: "5.4 KB", code: "media/maglev/code/VP260ImageMethod.m.txt" },
         { title: "ImageCal.m", kind: "MATLAB · image sum vs. closed form", file: "ImageCal.m", size: "3.6 KB", code: "media/maglev/code/ImageCal.m.txt" },
@@ -167,26 +221,80 @@ window.SITE = {
         "Computed the g-forces through the Kanonen loop and compared loop geometries."
       ],
       team: [
-        { name: "Yihan Li", role: "" },
-        { name: "Sihao Peng", role: "Point-mass train model; g-force analysis of the Kanonen loop", me: true },
-        { name: "Zibo Wei", role: "" },
-        { name: "Xiudong Zheng", role: "" },
-        { name: "Tianqing Zheng", role: "" }
+        { name: "Yihan Li", email: "" },
+        { name: "Sihao Peng", email: "psihao@umich.edu", me: true },
+        { name: "Zibo Wei", email: "" },
+        { name: "Xiudong Zheng", email: "" },
+        { name: "Tianqing Zheng", email: "" }
       ],
+      advisors: [],
       demos: [
         { id: "coaster-loops", title: "Three loops",
           caption: "Ride each loop at its real size and watch the g-force the seat pushes on you. The circle jumps at the entry, the fitted clothoid ramps up, and the constant-aₙ loop keeps its centripetal part fixed at 2 g, so what you feel only changes as gravity turns around you." },
         { id: "coaster-seat", title: "Where you sit",
           caption: "The Kanonen train as twenty point masses on the fitted loop, sharing one speed set by energy conservation and calibrated to the 1.3 s it takes to pass the top. Pick a seat to follow its g-force through the whole loop next to the front and back seats; tap the time chart to jump to a moment." }
       ],
-      media: [
-        { type: "image", src: "media/coaster/fig-fitted.webp", caption: "Track extracted from the photo (blue) and the fitted clothoid loop (red)" },
-        { type: "image", src: "media/coaster/fig-acceleration.webp", caption: "Tangential acceleration of the train as it passes the top" },
-        { type: "image", src: "media/coaster/fig-clothoid.webp", caption: "The full Cornu spiral the loop is cut from" },
-        { type: "image", src: "media/coaster/fig-sketch.webp", caption: "Point-mass chain sketch" }
+      structureIntro: "The report follows one question through three loop shapes: how hard does the seat push on the rider, and how quickly does that change?",
+      structure: [
+        { title: "What a rider feels",
+          body: [
+            "Only two forces act on a rider: gravity and the push of the seat. The seat's push per unit mass is the apparent acceleration, and the g-force compares it with gravity:",
+            { tex: ["\\mathbf a_{\\text{app}}=\\mathbf a_{\\text{tot}}-\\mathbf g", "G=\\frac{|\\mathbf a_{\\text{app}}|}{g}"] },
+            "A comfortable loop keeps the peak of $G(t)$ low, changes it slowly and does not hold high values for long, so each design below is judged by its $G(t)$ curve."
+          ] },
+        { title: "The circle: Flip Flap Railway, 1895",
+          body: [
+            "Riders dropped about 12.5 m and entered a circle of radius 3.81 m. Energy conservation gives the speed at angle $\\phi$, and the seat supplies whatever the centripetal force needs beyond gravity:",
+            { tex: ["v^2=v_0^2-2gr(1-\\cos\\phi)", "a_{\\text{app},n}=\\frac{v^2}{r}+g\\cos\\phi=\\frac{v_0^2}{r}-2g+3g\\cos\\phi"] },
+            "Integrating $dt=r\\,d\\phi/v$ gives the angle through the Jacobi amplitude, so the whole ride has a closed form. With $v_0=\\sqrt{2gh_0}$:",
+            { tex: "G(t)=\\Big|\\,4.56+3\\cos\\big[2\\,\\mathrm{am}(2.054\\,t,\\,0.781)\\big]\\Big|" }
+          ],
+          results: [ { v: "1 → 7.56 g", l: "jump at the instant of entry" }, { v: "7 years", l: "in service before it closed (1895–1902)" } ],
+          figs: [ { src: "media/coaster/fig-flipflap-g.webp", caption: "G(t) through the circle, from the closed form (report, Figure 2)" } ] },
+        { title: "The fix: let the curvature grow",
+          body: [
+            "A circle switches its curvature from 0 to $1/r$ at the entry, so $v^2\\kappa$ steps up and the jerk is infinite. A clothoid (Cornu spiral) instead grows its curvature linearly with arc length:",
+            { tex: ["\\kappa(s)=k\\,s", "x(s)=\\int_0^s\\cos\\frac{ku^2}{2}\\,du", "y(s)=\\int_0^s\\sin\\frac{ku^2}{2}\\,du"] },
+            "At a steady speed the centripetal acceleration then ramps up instead of stepping, and the jerk stays finite:",
+            { tex: ["a_c=v^2\\kappa=v^2ks", "J=\\frac{da_c}{dt}=v^3k"] }
+          ],
+          figs: [ { src: "media/coaster/fig-clothoid.webp", caption: "A clothoid loop: the fitted Kanonen curve, mirrored at the top (report, Figure 5)" } ] },
+        { title: "Measuring a real loop: Kanonen",
+          body: [
+            "We scaled a photo of the Kanonen train in ImageJ against the train's known length, 9.5 m, traced the track with the Kappa curvature plugin, and fitted Fresnel integrals to the right half of the loop, mirrored at the top:",
+            { tex: ["x(t)=a\\Big(\\int_0^t\\cos\\frac{\\pi u^2}{2}\\,du-c\\Big)", "y(t)=b\\Big(\\int_0^t\\sin\\frac{\\pi u^2}{2}\\,du-d\\Big)+h"] },
+            "with $a=23.46$, $b=22.17$, $c=0.529$, $d=0.714$, $h=11.22$ m and $0\\le t\\le\\sqrt2$. The right half matches closely. The left half drifts because the camera faced the right side and the two halves are not in one plane."
+          ],
+          results: [ { v: "9.5 m", l: "train length used to set the scale" }, { v: "11.2 m", l: "height of the top in the fit" } ],
+          figs: [ { src: "media/coaster/fig-fitted.webp", caption: "Traced track (dashed) and the fitted clothoid loop (report, Figure 6)" } ] },
+        { title: "A train is not a point",
+          body: [
+            "We modelled the train as equally spaced point masses on the fitted track; because $a\\approx b$, equal steps in $t$ give nearly equal arc lengths. Gravity's pull along the track, averaged over the train, sets its tangential acceleration:",
+            { tex: "a_t=\\frac{g}{t_{\\text{front}}-t_{\\text{end}}}\\int_{t_{\\text{end}}}^{t_{\\text{front}}}\\sin\\frac{\\pi u^2}{2}\\,du" },
+            "The train is slowest when its middle crosses the top and fastest when the front or back does. With the curvature of the fitted curve at the top,",
+            { tex: ["\\kappa=\\frac{|x'y''-x''y'|}{\\left(x'^2+y'^2\\right)^{3/2}}=0.195\\ \\text{m}^{-1}", "a_n=v^2\\kappa", "G=\\frac{\\sqrt{a_n^2+a_t^2}}{g}"] }
+          ],
+          results: [ { v: "8.43 m/s", l: "front or back seat at the top" }, { v: "6.18 m/s", l: "middle seat at the top" }, { v: "1.56 g", l: "front and back seats" }, { v: "0.63 g", l: "middle seat" } ],
+          note: "This $G$ is the size of the train's acceleration and leaves out gravity. What the seat actually pushes with at the top is $(v^2\\kappa-g)/g$, which Model 2 shows: positive at the ends of the train, slightly negative in the middle. The models also use the exact curvature of the fitted curve at the top, $\\kappa=\\pi\\sqrt2\\,b/a^2=0.179\\ \\text{m}^{-1}$.",
+          figs: [ { src: "media/coaster/fig-sketch.webp", caption: "Sketch of the point-mass train going over the top" }, { src: "media/coaster/fig-acceleration.webp", caption: "Tangential acceleration against the train's position over the top (report, Figure 7)" } ] },
+        { title: "Our design: hold the normal acceleration constant",
+          body: [
+            "For the centripetal acceleration $v^2\\kappa$ to stay at a fixed $a_n$, the curvature has to follow the speed, which energy conservation ties to height:",
+            { tex: "\\kappa(s)=\\frac{a_n}{v(s)^2}=\\frac{a_n}{v_0^2+2g\\,\\big(y_0-y(s)\\big)}" },
+            "With $\\theta'=\\kappa$, $x'=\\cos\\theta$ and $y'=\\sin\\theta$ this is a coupled nonlinear system. We stepped it with forward Euler in MATLAB and checked the curvature against Mathematica:",
+            { tex: ["\\theta_{n+1}=\\theta_n+\\kappa(y_n)\\,\\Delta s", "x_{n+1}=x_n+\\cos\\theta_n\\,\\Delta s", "y_{n+1}=y_n+\\sin\\theta_n\\,\\Delta s"] }
+          ],
+          results: [ { v: "15 m/s", l: "entry speed $v_0$" }, { v: "2 g", l: "target $a_n$" }, { v: "0.1 m", l: "step $\\Delta s$" } ],
+          figs: [ { src: "media/coaster/fig-constg-loop.webp", caption: "Simulated constant-$a_n$ loop (report, Figure 9)" }, { src: "media/coaster/fig-constg-curvature.webp", caption: "Curvature peaks where the track is highest and the train slowest (report, Figure 10)" } ] },
+        { title: "What we concluded",
+          body: [
+            "The circle's g-force jumps at the entry: 7.56 g for the Flip Flap. A clothoid turns the jump into a ramp with finite jerk. Holding $a_n$ constant removes the change in the centripetal part altogether and gives a teardrop like real loops: wide at the base, tight at the top.",
+            "A perfectly constant loop may also be a dull one, so the report ends with a teardrop that lets the g-force change slowly between the bottom and the top."
+          ] }
       ],
+      media: [],
       docs: [
-        { title: "Project report", kind: "Report · 24 pages", file: "285_Project.pdf", size: "12 MB",
+        { title: "Project report", kind: "Report · 24 pages", file: "285_Project.pdf", size: "12 MB", feature: "The report",
           view: { pages: "media/coaster/report", n: 24, w: 1240, h: 1605 } },
         { title: "Kanonen track data", kind: "CSV · ImageJ curvature analysis", file: "Curve.csv, BetterC.csv", size: "2.6 MB" },
         { title: "Tangential acceleration", kind: "Excel workbook", file: "acceleration.xlsx", size: "61 KB" }
@@ -203,11 +311,11 @@ window.SITE = {
       ],
       role: [],
       team: [
-        { name: "Chengling Jiang", role: "" },
-        { name: "Sihao Peng", role: "", me: true },
-        { name: "Shangrong Yang", role: "" },
-        { name: "Zijie Qu", role: "" }
+        { name: "Chengling Jiang", email: "fireworks_579@sjtu.edu.cn" },
+        { name: "Sihao Peng", email: "psihao@umich.edu", me: true },
+        { name: "Shangrong Yang", email: "andy_yang2005@sjtu.edu.cn" }
       ],
+      advisors: [{ name: "Zijie Qu", email: "zijie.qu@sjtu.edu.cn" }],
       demos: [
         { id: "elevator-climb", title: "Ride to geostationary orbit",
           caption: "In the frame that rotates with Earth, gravity and the centrifugal term add up to an effective potential that peaks exactly at geostationary orbit. Cut the engines at the right height and the climber coasts uphill to the peak and stops at the station." },
@@ -216,7 +324,7 @@ window.SITE = {
       ],
       media: [],
       docs: [
-        { title: "Project paper", kind: "Paper · 20 pages", file: "Vp160_Project.pdf", size: "0.9 MB",
+        { title: "Project paper", kind: "Paper · 20 pages", file: "Vp160_Project.pdf", size: "0.9 MB", feature: "The paper",
           view: { pages: "media/space-elevator/report", n: 20, w: 1240, h: 1605 } }
       ]
     },
@@ -242,10 +350,11 @@ window.SITE = {
         "In the second test, built alongside him as a friend and brought him to a live robot contest."
       ],
       team: [
-        { name: "Daolin Li", role: "Coached the hands-on mechanical lesson (with me) and electrical components (Test I)" },
-        { name: "Judy Yu", role: "Entry event, driving question and session reviews (Test I)" },
-        { name: "Sihao Peng", role: "Interview lead, problem statements 2–3, experience map; coached software design, rough prototype and research sessions (Test I)", me: true }
+        { name: "Daolin Li", email: "" },
+        { name: "Judy Yu", email: "" },
+        { name: "Sihao Peng", email: "psihao@umich.edu", me: true }
       ],
+      advisors: [],
       demos: [
         { id: "creativity-flow", title: "The design-thinking loop",
           caption: "Step through the stages. The chart places each test session between anxiety and boredom, using what we observed." }
@@ -276,11 +385,12 @@ window.SITE = {
       ],
       role: ["Developed and tuned the vision pipeline that detects and tracks the target from the onboard camera."],
       team: [
-        { name: "Lesi Liu", role: "" },
-        { name: "Jiheng Luan", role: "" },
-        { name: "Sihao Peng", role: "Vision pipeline: detection and tracking", me: true },
-        { name: "Shangrong Yang", role: "" }
+        { name: "Lesi Liu", email: "" },
+        { name: "Jiheng Luan", email: "luanjiheng5620@gmail.com" },
+        { name: "Sihao Peng", email: "psihao@umich.edu", me: true },
+        { name: "Shangrong Yang", email: "andy_yang2005@sjtu.edu.cn" }
       ],
+      advisors: [],
       demos: [
         { id: "vision-track", title: "Track the ball",
           caption: "Left: what the camera sees and the color mask the pipeline keeps. Right: top view. Drag the ball or let it drive, pick where the vehicle should sit, and push the ball faster than 0.25 m/s or farther than 0.5 m to see tracking break." }
@@ -293,7 +403,7 @@ window.SITE = {
         { type: "model", src: "models/vehicle.stl", placeholder: "vehicle", caption: "3D model. Placeholder until the SolidWorks export is added." }
       ],
       docs: [
-        { title: "Project poster", kind: "Poster · A4", file: "Poster Team8.pdf", size: "0.9 MB",
+        { title: "Project poster", kind: "Poster · A4", file: "Poster Team8.pdf", size: "0.9 MB", feature: "The poster",
           view: { pages: "media/vision-vehicle/poster", n: 1, w: 1800, h: 2546 } },
         { title: "Symposium presentation", kind: "Slides · 17 of 21", file: "Symposium Presentation.pptx", size: "9.1 MB",
           view: { pages: "media/vision-vehicle/slides", n: 17, w: 1601, h: 900 }, note: "Slides with third-party photos are left out." }
@@ -310,11 +420,12 @@ window.SITE = {
       ],
       role: [],
       team: [
-        { name: "Bangyu Zou", role: "" },
-        { name: "Sihao Peng", role: "", me: true },
-        { name: "Yanlin Chen", role: "" },
-        { name: "Yihang Wang", role: "" }
+        { name: "Bangyu Zou", email: "" },
+        { name: "Sihao Peng", email: "psihao@umich.edu", me: true },
+        { name: "Yanlin Chen", email: "" },
+        { name: "Yihang Wang", email: "" }
       ],
+      advisors: [],
       demos: [
         { id: "mobi-modes", title: "Unfold it",
           caption: "A block model of the poster's three modes (driving and working; cooking, showering and resting; sleeping), 480 × 192 × 192 cm folded. Pick a mode and drag to look around. The real model will replace these blocks." }
@@ -328,7 +439,7 @@ window.SITE = {
         { type: "image", src: "media/mobi-cell/solar-roof.webp", caption: "Lifting solar roof" }
       ],
       docs: [
-        { title: "Poster", kind: "Poster · 2 versions", file: "Group8_Poster.pdf", size: "13.9 MB",
+        { title: "Poster", kind: "Poster · 2 versions", file: "Group8_Poster.pdf", size: "13.9 MB", feature: "The poster",
           view: { pages: "media/mobi-cell/poster", n: 2, w: 2200, h: 3113 } }
       ]
     },
@@ -346,11 +457,12 @@ window.SITE = {
         "Presented the cold-atom and Rydberg-atom sections of the team's final talk."
       ],
       team: [
-        { name: "Huang Yubang 黄裕邦", role: "Background and significance" },
-        { name: "Huang Yuexi 黄悦溪", role: "Qubits, quantum gates, ion traps" },
-        { name: "Lu Kailiang 陆恺亮", role: "Superconducting circuits, quantum algorithms" },
-        { name: "Peng Sihao 彭思灏", role: "Cold-atom systems, Rydberg-atom simulation and gates", me: true }
+        { name: "Huang Yubang 黄裕邦", email: "" },
+        { name: "Huang Yuexi 黄悦溪", email: "" },
+        { name: "Lu Kailiang 陆恺亮", email: "" },
+        { name: "Peng Sihao 彭思灏", email: "psihao@umich.edu", me: true }
       ],
+      advisors: [{ name: "Ze-Liang Xiang", email: "" }],
       demos: [
         { id: "quantum-bloch", title: "One qubit, six gates",
           caption: "Single-qubit gates are rotations of the Bloch sphere; on a cold-atom qubit each one is a laser or microwave pulse of set length and phase. H, then Z, then H gives X. Drag the sphere to turn it." },
@@ -359,7 +471,7 @@ window.SITE = {
       ],
       media: [],
       docs: [
-        { title: "Team presentation, my sections", kind: "Slides · 13 of 39 · Chinese", file: "多系统的量子模拟和计算.pptx", size: "20 MB",
+        { title: "Team presentation, my sections", kind: "Slides · 13 of 39 · Chinese", file: "多系统的量子模拟和计算.pptx", size: "20 MB", feature: "The slides",
           view: { pages: "media/quantum-gates/slides", n: 13, w: 1600, h: 901 } }
       ]
     }
@@ -368,31 +480,40 @@ window.SITE = {
   /* ------------------------------ EXPERIENCE ------------------------------ */
   experience: [
     { id: "notetaker-ae350", title: "Notetaker, AEROSP 350", org: "University of Michigan College of Engineering", date: "Sep 2026 – present", current: true,
-      summary: "LaTeX lecture notes for Fundamentals of Aerospace Computing (Instructor: Max Z. Li).",
+      advisorLabel: "Instructor", advisors: [{ name: "Max Z. Li", email: "" }],
+      summary: "LaTeX lecture notes for Fundamentals of Aerospace Computing.",
       highlights: ["Write LaTeX notes for every lecture (18 so far) on the fundamentals of computer and computational science.", "Notes are published through U-M Services for Students with Disabilities."], media: [] },
     { id: "dining-worker", title: "Student Dining Worker", org: "University of Michigan · Bursley Hall", date: "Sep 2026 – present", current: true,
+      advisors: [],
       summary: "Part-time role in campus dining.",
       highlights: ["80+ working hours at Bursley Hall dining."], media: [] },
     { id: "ta-me250", title: "Teaching Assistant, ME250 Design and Manufacturing I", org: "UM-SJTU Joint Institute, Shanghai Jiao Tong University", date: "May – Aug 2026",
-      summary: "Mentored 40+ undergraduates and guided 8 student projects (Instructor: Youyi Bi).",
+      advisorLabel: "Instructor", advisors: [{ name: "Youyi Bi", email: "" }],
+      summary: "Mentored 40+ undergraduates and guided 8 student projects.",
       highlights: ["Mentored 40+ undergraduates in Design and Manufacturing I.", "Ran lab sessions and office hours on SolidWorks, 3D printing and Arduino control.", "Guided 8 student projects from initial design to technical completion."], media: [] },
     { id: "eden-inn", title: "Operations Internship Manager", org: "Eden Inn Yangshuo, Guangxi", date: "Aug – Sep 2025",
+      advisors: [],
       summary: "Ran bookings, reception, room scheduling and dining; drove ¥18,000 in revenue.",
       highlights: ["Managed bookings, reception, room scheduling and dining.", "Grew followers by 100+ and drove ¥18,000 in revenue."], media: [] },
     { id: "ta-art-therapy", title: "Teaching Assistant, PHY3660 Positive Art Therapy", org: "UM-SJTU Joint Institute, Shanghai Jiao Tong University", date: "May – Aug 2025",
-      summary: "Mentored 20+ undergraduates and facilitated 20+ projects (Instructor: En-Ling Chiao).",
+      advisorLabel: "Instructor", advisors: [{ name: "En-Ling Chiao", email: "" }],
+      summary: "Mentored 20+ undergraduates and facilitated 20+ projects.",
       highlights: ["Mentored 20+ undergraduate students in Positive Art Therapy.", "Developed course content, arranged activities and graded assignments.", "Facilitated in-depth group conversations and 20+ projects."], media: [] },
     { id: "ta-aseeder", title: "Teaching Assistant, Physics and Engineering", org: "ASEEDER · Northwestern University CTD Summer Camp", date: "Jul 2025",
+      advisors: [],
       summary: "Mentored 40+ young students in physics and engineering.",
       highlights: ["Assisted in CTD Summer Courses in physics and engineering.", "Mentored 40+ talented young students in science.", "Supported individualized talent development."], media: [] },
     { id: "alumni-outreach", title: "Team Leader, High School Alumni Outreach", org: "Shanghai Jiao Tong University", date: "Dec 2024 – Sep 2025",
+      advisors: [],
       summary: "Led 26 students and organized sharing events at 12 high schools in Guangdong.",
       highlights: ["Led a team of 26 students in the High School Alumni Outreach Program.", "Organized sharing events at 12 high schools in Guangdong."], media: [] },
     { id: "research-sysu", title: "Research Intern", org: "Sun Yat-sen University · Science Talent Program", date: "Dec 2021 – Dec 2022",
-      summary: "Cold-atom quantum computation (Advisor: Ze-Liang Xiang). See the interactive qubit model.",
+      advisors: [{ name: "Ze-Liang Xiang", email: "" }],
+      summary: "Cold-atom quantum computation. See the interactive qubit model.",
       highlights: ["Studied quantum computation with cold-atom systems, focusing on how quantum logic gates are implemented.", "Used matrix methods to model gate operations on qubit states."],
       links: [{ label: "Open the qubit model", href: "#quantum-gates" }], media: [] },
     { id: "ta-calligraphy", title: "Teaching Assistant", org: "Feng Calligraphy Academy, Guangdong", date: "Oct 2018 – Oct 2021",
+      advisors: [],
       summary: "Part-time teaching assistant for three years.", media: [] }
   ],
 
