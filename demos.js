@@ -713,8 +713,12 @@ D['creativity-flow']=function(host,K){
    the vehicle's pose each frame. Pixels pass the mask if their hue is within
    14° of red with saturation ≥ 0.5 and value ≥ 0.25 (the HSV threshold the
    OpenMV pipeline used). The blob's centroid steers the pan servo (≤ 30°/s);
-   its size gives the distance; the mecanum base drives to the chosen slot
-   0.3 m from the ball at up to 0.3 m/s.
+   its size gives the distance. Two tasks:
+   · Hold a position: the mecanum base slides to a set bearing and distance
+     from the ball, using the ball's estimated velocity as feed-forward.
+   · Follow: the body turns until it lines up with the camera, so the ball
+     sits in the middle of the picture, and drives straight in or out to keep
+     the set distance.
    --------------------------------------------------------------------- */
 D['vision-track']=function(host,K){
   host.innerHTML=`<div class="demo">
@@ -725,41 +729,35 @@ D['vision-track']=function(host,K){
       <canvas data-k="top" class="vt-top" role="img" aria-label="Top view of the arena with the ball, the vehicle and its camera's field of view"></canvas>
     </div>
     <div class="controls">
-      ${slider('v','Ball speed',0,0.4,0.01,0.15)}
+      ${seg('task','Task',[['hold','Hold a position'],['follow','Follow the ball']],'hold')}
+      ${slider('dist','Distance to keep',0.2,0.6,0.01,0.35)}
+      ${slider('v','Ball speed',0,0.25,0.01,0.06)}
       ${seg('mode','Ball',[['auto','Moves by itself'],['drag','Drag it']],'auto')}
-      <div class="ctl"><span class="ctl-l"><span>Where the vehicle waits</span></span><div class="compass" role="group" aria-label="Position relative to the ball">
+      <div class="ctl" data-k="compass"><span class="ctl-l"><span>Where the vehicle waits</span></span><div class="compass" role="group" aria-label="Position relative to the ball">
         ${[['NW',-1,1],['N',0,1],['NE',1,1],['W',-1,0],null,['E',1,0],['SW',-1,-1],['S',0,-1],['SE',1,-1]].map(o=>o?`<button type="button" data-slot="${o[1]},${o[2]}" aria-pressed="${o[0]==='S'}" aria-label="${o[0]} of the ball">${o[0]}</button>`:'<span class="c" aria-hidden="true">●</span>').join('')}</div></div>
     </div>
-    ${readout([['d','Distance (est. / true)'],['pan','Gimbal pan'],['on','Target in view'],['err','Off its slot']])}
+    ${readout([['d','Distance (est. / true)'],['pan','Gimbal pan'],['on','Target in view'],['err','Off its spot']])}
     <div class="btnrow"><button class="btn" type="button" data-k="reset">Reset</button><span class="note" data-k="hint">Drag in the top view to move the ball.</span></div>
   </div>`;
   const U=bind(host),cam=U.el('cam'),mk=U.el('mask'),top=U.el('top');
-  const FW=160,FH=120,FOV=70*Math.PI/180,F=FW/2/Math.tan(FOV/2),HC=.14,TILT=18*Math.PI/180,BR=.035,AMIN=150,VMAX=.3,PANR=30*Math.PI/180;
+  const FW=160,FH=120,FOV=70*Math.PI/180,F=FW/2/Math.tan(FOV/2),HC=.14,TILT=18*Math.PI/180,BR=.035,AMIN=150,VMAX=.35,PANR=30*Math.PI/180;
   const off=document.createElement('canvas');off.width=FW;off.height=FH;const oc=off.getContext('2d'),img=oc.createImageData(FW,FH);
   const moff=document.createElement('canvas');moff.width=FW;moff.height=FH;const mc=moff.getContext('2d'),mimg=mc.createImageData(FW,FH);
   const PA=new Float32Array(FW*FH),PB=new Float32Array(FW*FH);for(let j=0;j<FH;j++)for(let i=0;i<FW;i++){PA[j*FW+i]=(i+.5-FW/2)/F;PB[j*FW+i]=(FH/2-j-.5)/F}
-  const BOX=[{a:[.55,.5,0],b:[.78,.7,.16],c:[156,122,84]},{a:[-.82,.42,0],b:[-.62,.62,.24],c:[47,95,160]},{a:[-.62,-.74,0],b:[-.5,-.62,.12],c:[226,206,70]},{a:[.42,-.8,0],b:[.7,-.66,.05],c:[60,140,90]}];
   const LD=[.45,-.35,.82];
-  let s,mode='auto',slot=[0,-1],held=false,frame=0,last=null;
-  function init(){s={bx:0,by:0,u:0,trail:[],x:0,y:-.36,psi:Math.PI/2,phi:0,vx:0,vy:0,est:null,seen:0,lost:0,state:'track',sweep:1,tOn:0,tAll:0,ex:0,ey:0}}
+  let s,mode='auto',task='hold',slot=[0,-1],held=false,frame=0,last=null;
+  function init(){s={bx:0,by:0,u:0,trail:[],x:0,y:-.36,psi:Math.PI/2,phi:0,vx:0,vy:0,est:null,ev:[0,0],tEst:0,seen:0,lost:0,state:'track',sweep:1,tOn:0,tAll:0,ex:0,gx:0,gy:0}}
   const ballAt=u=>[.62*Math.sin(u),.42*Math.sin(2*u)];
-  // ---- ray tracer ----
+  // ---- ray tracer: floor, walls and the ball ----
   function render(){const yaw=s.psi+s.phi,ct=Math.cos(TILT),st=Math.sin(TILT),cy=Math.cos(yaw),sy=Math.sin(yaw);
     const Fx=cy*ct,Fy=sy*ct,Fz=-st,Rx=sy,Ry=-cy,Ux=cy*st,Uy=sy*st,Uz=ct,ox=s.x+Math.cos(s.psi)*.06,oy=s.y+Math.sin(s.psi)*.06,oz=HC,d=img.data;
     const bx=s.bx,by=s.by,bz=BR;
     for(let p=0,q=0;p<FW*FH;p++,q+=4){const a=PA[p],b=PB[p],dx=Fx+a*Rx+b*Ux,dy=Fy+a*Ry+b*Uy,dz=Fz+b*Uz;
       let t=1e9,r=200,g=204,bl=208;
-      // floor
       if(dz<0){const tf=-oz/dz,hx=ox+tf*dx,hy=oy+tf*dy;if(Math.abs(hx)<=1&&Math.abs(hy)<=1){t=tf;const gx=Math.abs(hx*4-Math.round(hx*4)),gy=Math.abs(hy*4-Math.round(hy*4)),ln=(gx<.035||gy<.035)?.82:1,fog=1/(1+tf*.25);
         r=150*ln*fog+40;g=146*ln*fog+40;bl=138*ln*fog+40}}
-      // walls
       for(let k=0;k<4;k++){const ax=k<2?0:1,sg=k%2?-1:1,dv=ax?dy:dx,ov=ax?oy:ox;if(dv*sg<=0)continue;const tw=(sg-ov)/dv;if(tw<=0||tw>=t)continue;
         const hz=oz+tw*dz,hu=(ax?ox+tw*dx:oy+tw*dy);if(Math.abs(hu)<=1&&hz>=0){t=tw;const sh=hz<=.3?(ax?182:196):214;r=sh;g=sh+2;bl=sh+6}}
-      // boxes
-      for(let k=0;k<BOX.length;k++){const B=BOX[k];let t0=0,t1=t,nAx=-1;let ok=true;const O=[ox,oy,oz],Dv=[dx,dy,dz];
-        for(let ax=0;ax<3;ax++){const inv=1/Dv[ax];let ta=(B.a[ax]-O[ax])*inv,tb=(B.b[ax]-O[ax])*inv;if(ta>tb){const z=ta;ta=tb;tb=z}if(ta>t0){t0=ta;nAx=ax}if(tb<t1)t1=tb;if(t0>t1){ok=false;break}}
-        if(ok&&t0>0&&t0<t){t=t0;const nl=nAx===2?LD[2]:nAx===0?Math.abs(LD[0]):Math.abs(LD[1]),sh=.55+.45*nl;r=B.c[0]*sh;g=B.c[1]*sh;bl=B.c[2]*sh}}
-      // ball
       const lx=ox-bx,ly=oy-by,lz=oz-bz,B2=dx*lx+dy*ly+dz*lz,A2=dx*dx+dy*dy+dz*dz,C2=lx*lx+ly*ly+lz*lz-BR*BR,disc=B2*B2-A2*C2;
       if(disc>0){const tb=(-B2-Math.sqrt(disc))/A2;if(tb>0&&tb<t){t=tb;const hx=ox+tb*dx-bx,hy=oy+tb*dy-by,hz=oz+tb*dz-bz,nl=Math.max(0,(hx*LD[0]+hy*LD[1]+hz*LD[2])/BR),sp=Math.pow(nl,18)*90;
         r=200*(.35+.65*nl)+sp;g=22*(.35+.65*nl)+sp*.8;bl=26*(.35+.65*nl)+sp*.8}}
@@ -772,24 +770,41 @@ D['vision-track']=function(host,K){
       if(on){m00++;m10+=i;m01+=j;if(i<x0)x0=i;if(i>x1)x1=i;if(j<y0)y0=j;if(j>y1)y1=j;m[q]=m[q+1]=m[q+2]=240}else{m[q]=18;m[q+1]=22;m[q+2]=27}m[q+3]=255}
     mc.putImageData(mimg,0,0);return m00>=AMIN?{a:m00,cx:m10/m00,cy:m01/m00,x0,y0,x1,y1}:m00>0?{a:m00,weak:true,x0,y0,x1,y1}:null}
   // ---- control ----
-  function step(dt){s.tAll+=dt;
-    // ball
-    const v=U.val('v');if(mode==='auto'){const [px,py]=[.62*Math.cos(s.u),.84*Math.cos(2*s.u)],sp=Math.hypot(px,py)||1;s.u+=v*dt/sp;[s.bx,s.by]=ballAt(s.u)}
+  const slotDir=()=>{const n=Math.hypot(slot[0],slot[1]);return[slot[0]/n,slot[1]/n]};
+  function step(dt){s.tAll+=dt;s.tEst+=dt;
+    const v=U.val('v'),dist=U.val('dist');
+    if(mode==='auto'){const [px,py]=[.62*Math.cos(s.u),.84*Math.cos(2*s.u)],sp=Math.hypot(px,py)||1;s.u+=v*dt/sp;[s.bx,s.by]=ballAt(s.u)}
     s.trail.push([s.bx,s.by]);if(s.trail.length>150)s.trail.shift();
     // camera at ~30 Hz
-    if(frame++%2===0||!last){render();last=detect()}
+    let fresh=false;if(frame++%2===0||!last){render();last=detect();fresh=true}
     const yaw=s.psi+s.phi,cx=s.x+Math.cos(s.psi)*.06,cy=s.y+Math.sin(s.psi)*.06;
     if(last&&!last.weak){s.lost=0;s.state='track';const al=Math.atan((last.cx-FW/2)/F),rp=Math.sqrt(last.a/Math.PI),rho=F*BR/rp,dh=Math.sqrt(Math.max(0,rho*rho-(HC-BR)**2)),bw=yaw-al;
-      s.est={x:cx+dh*Math.cos(bw),y:cy+dh*Math.sin(bw),d:dh};s.phi+=clamp(-3*al,-PANR,PANR)*dt;s.tOn+=dt}
-    else{s.lost+=dt;if(s.lost>.4){s.state='search';s.phi+=s.sweep*PANR*dt;if(Math.abs(s.phi)>1.05)s.sweep=-Math.sign(s.phi)}}
+      const e={x:cx+dh*Math.cos(bw),y:cy+dh*Math.sin(bw),d:dh};
+      if(fresh&&s.est&&s.tEst>0){const k=.25;s.ev=[s.ev[0]+k*((e.x-s.est.x)/s.tEst-s.ev[0]),s.ev[1]+k*((e.y-s.est.y)/s.tEst-s.ev[1])];s.ev=s.ev.map(q=>clamp(q,-.4,.4))}
+      if(fresh||!s.est){s.est=e;s.tEst=0}else s.est.d=dh;
+      s.phi+=clamp(-3*al,-PANR,PANR)*dt;s.tOn+=dt}
+    else{s.lost+=dt;s.ev=[s.ev[0]*.9,s.ev[1]*.9];if(s.lost>.4){s.state='search';s.phi+=s.sweep*PANR*dt;if(Math.abs(s.phi)>1.05)s.sweep=-Math.sign(s.phi)}}
     s.phi=clamp(s.phi,-1.4,1.4);
-    const turn=clamp(1.5*s.phi,-.8,.8)*dt;s.psi+=turn;s.phi-=turn;
-    let tx=s.x,ty=s.y;if(s.est&&s.lost<1.2){const n=Math.hypot(slot[0],slot[1]);tx=s.est.x+slot[0]/n*.3;ty=s.est.y+slot[1]/n*.3}
-    tx=clamp(tx,-.88,.88);ty=clamp(ty,-.88,.88);
-    let wx=1.6*(tx-s.x),wy=1.6*(ty-s.y);const wm=Math.hypot(wx,wy);if(wm>VMAX){wx*=VMAX/wm;wy*=VMAX/wm}
-    const dvx=wx-s.vx,dvy=wy-s.vy,dm=Math.hypot(dvx,dvy),amax=.8*dt;s.vx+=dm>amax?dvx/dm*amax:dvx;s.vy+=dm>amax?dvy/dm*amax:dvy;
+    const have=s.est&&s.lost<1.2;let wx=0,wy=0;
+    if(task==='hold'){
+      // body turns toward the camera's direction; the mecanum base slides to the spot
+      const turn=clamp(1.5*s.phi,-.8,.8)*dt;s.psi+=turn;s.phi-=turn;
+      let tx=s.x,ty=s.y;if(have){const [ux,uy]=slotDir();tx=s.est.x+ux*dist;ty=s.est.y+uy*dist}
+      tx=clamp(tx,-.88,.88);ty=clamp(ty,-.88,.88);s.gx=tx;s.gy=ty;
+      wx=(have?s.ev[0]:0)+1.8*(tx-s.x);wy=(have?s.ev[1]:0)+1.8*(ty-s.y);
+    }else{
+      // line the body up with the camera, then drive straight in or out
+      const turn=clamp(3*s.phi,-1.6,1.6)*dt;s.psi+=turn;s.phi-=turn;
+      if(s.state==='search'&&s.lost>.8){const t2=s.sweep*.9*dt;s.psi+=t2}
+      const hx=Math.cos(s.psi),hy=Math.sin(s.psi);
+      if(have){const vr=s.ev[0]*hx+s.ev[1]*hy,ok=Math.abs(s.phi)<.5?1:Math.max(0,1-(Math.abs(s.phi)-.5)*2),vf=clamp(ok*(1.6*(s.est.d-dist)+vr),-VMAX,VMAX);wx=vf*hx;wy=vf*hy;
+        s.gx=s.est.x-hx*dist;s.gy=s.est.y-hy*dist}else{s.gx=s.x;s.gy=s.y}
+    }
+    const wm=Math.hypot(wx,wy);if(wm>VMAX){wx*=VMAX/wm;wy*=VMAX/wm}
+    const dvx=wx-s.vx,dvy=wy-s.vy,dm=Math.hypot(dvx,dvy),amax=1.2*dt;s.vx+=dm>amax?dvx/dm*amax:dvx;s.vy+=dm>amax?dvy/dm*amax:dvy;
     s.x=clamp(s.x+s.vx*dt,-.9,.9);s.y=clamp(s.y+s.vy*dt,-.9,.9);
-    const n=Math.hypot(slot[0],slot[1]);s.ex=Math.hypot(s.bx+slot[0]/n*.3-s.x,s.by+slot[1]/n*.3-s.y);
+    if(task==='hold'){const [ux,uy]=slotDir();s.ex=Math.hypot(s.bx+ux*dist-s.x,s.by+uy*dist-s.y)}
+    else s.ex=Math.abs(Math.hypot(s.bx-cx,s.by-cy)-dist);
     draw()}
   // ---- drawing ----
   let TV=null;
@@ -800,37 +815,38 @@ D['vision-track']=function(host,K){
       txt(A.c,last.weak?`${last.a} px: too small`:`${last.a} px`,6,14,{color:col})}else txt(A.c,'no red pixels',6,14,{color:'#ffcc55'});
     // top view
     const T=fit(top),c=T.c,w=T.w,h=T.h,sc=Math.min(w,h)/2.12,X=x=>w/2+x*sc,Y=y=>h/2-y*sc;TV={X,Y,sc,w,h};
-    const ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),good=css('--good'),surf=css('--surface');
+    const ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),good=css('--good'),surf=css('--surface'),acc=css('--accent');
     c.fillStyle=soft;c.fillRect(X(-1),Y(1),2*sc,2*sc);c.strokeStyle=ln;c.lineWidth=1;for(let g=-1;g<=1.001;g+=.25){c.beginPath();c.moveTo(X(g),Y(-1));c.lineTo(X(g),Y(1));c.moveTo(X(-1),Y(g));c.lineTo(X(1),Y(g));c.stroke()}
     c.strokeStyle=ink;c.lineWidth=1.5;c.strokeRect(X(-1),Y(1),2*sc,2*sc);
-    BOX.forEach(b=>{c.fillStyle=`rgb(${b.c})`;c.fillRect(X(b.a[0]),Y(b.b[1]),(b.b[0]-b.a[0])*sc,(b.b[1]-b.a[1])*sc)});
-    // field of view, range ring
     const yaw=s.psi+s.phi,cx=s.x+Math.cos(s.psi)*.06,cy=s.y+Math.sin(s.psi)*.06,trk=s.state==='track';
     c.save();c.globalAlpha=trk?.18:.1;c.fillStyle=trk?good:mut;c.beginPath();c.moveTo(X(cx),Y(cy));c.arc(X(cx),Y(cy),.55*sc,-(yaw+FOV/2),-(yaw-FOV/2));c.closePath();c.fill();c.restore();
     c.save();c.setLineDash([3,4]);c.strokeStyle=trk?good:mut;c.beginPath();c.arc(X(cx),Y(cy),.55*sc,-(yaw+FOV/2),-(yaw-FOV/2));c.stroke();c.restore();
-    // trail + ball
-    line(c,s.trail.map(p=>[X(p[0]),Y(p[1])]),'rgba(200,30,40,.35)',2);dot(c,X(s.bx),Y(s.by),Math.max(5,BR*sc),'#d0222e',surf,1.5);
-    // estimate + slot
-    if(s.est&&s.lost<1.2){dot(c,X(s.est.x),Y(s.est.y),Math.max(6,BR*sc+3),null,ink,1.2);const n=Math.hypot(slot[0],slot[1]),gx=X(s.est.x+slot[0]/n*.3),gy=Y(s.est.y+slot[1]/n*.3);line(c,[[gx-5,gy-5],[gx+5,gy+5]],css('--accent'),2);line(c,[[gx-5,gy+5],[gx+5,gy-5]],css('--accent'),2)}
+    line(c,s.trail.map(p=>[X(p[0]),Y(p[1])]),'rgba(200,30,40,.35)',2);
+    const have=s.est&&s.lost<1.2,dist=U.val('dist');
+    if(have){c.save();c.setLineDash([2,4]);c.strokeStyle=mut;c.lineWidth=1;c.beginPath();c.arc(X(s.est.x),Y(s.est.y),dist*sc,0,TAU);c.stroke();c.restore()}
+    dot(c,X(s.bx),Y(s.by),Math.max(5,BR*sc),'#d0222e',surf,1.5);
+    if(have){dot(c,X(s.est.x),Y(s.est.y),Math.max(6,BR*sc+3),null,ink,1.2);const gx=X(s.gx),gy=Y(s.gy);line(c,[[gx-5,gy-5],[gx+5,gy+5]],acc,2);line(c,[[gx-5,gy+5],[gx+5,gy-5]],acc,2)}
     // vehicle
     c.save();c.translate(X(s.x),Y(s.y));c.rotate(-s.psi);const L=.21*sc,W=.17*sc;c.fillStyle=surf;c.strokeStyle=ink;c.lineWidth=1.5;c.fillRect(-L/2,-W/2,L,W);c.strokeRect(-L/2,-W/2,L,W);
     [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a,b])=>{c.fillStyle=ink;c.fillRect(a*L*.32-L*.13,b*W*.62-W*.12,L*.26,W*.24);c.strokeStyle=surf;c.lineWidth=1;c.beginPath();c.moveTo(a*L*.32-L*.08,b*W*.62-W*.1*a*b);c.lineTo(a*L*.32+L*.08,b*W*.62+W*.1*a*b);c.stroke()});
-    c.rotate(-s.phi);c.fillStyle=css('--accent');c.beginPath();c.moveTo(L*.32,0);c.lineTo(L*.12,-W*.2);c.lineTo(L*.12,W*.2);c.closePath();c.fill();c.restore();
+    c.strokeStyle=mut;c.lineWidth=1;c.beginPath();c.moveTo(L*.5,0);c.lineTo(L*.85,0);c.stroke();
+    c.rotate(-s.phi);c.fillStyle=acc;c.beginPath();c.moveTo(L*.32,0);c.lineTo(L*.12,-W*.2);c.lineTo(L*.12,W*.2);c.closePath();c.fill();c.restore();
     txt(c,'2 × 2 m',X(-1)+4,Y(-1)-5);
-    // readouts
-    const tru=Math.hypot(s.bx-cx,s.by-cy);U.el('state').textContent=s.state==='track'?'tracking':'searching';
+    const tru=Math.hypot(s.bx-cx,s.by-cy);U.el('state').textContent=s.state==='track'?(task==='hold'?'holding':'following'):'searching';
     U.set('d',`${s.est&&s.lost<.2?fmt(s.est.d,2):'–'} / ${fmt(tru,2)} m`);U.set('pan',`${sgn(s.phi*180/Math.PI,0)}°`);
-    U.set('on',`${s.tAll>.5?Math.round(100*s.tOn/s.tAll):100}%`);U.set('err',`${fmt(s.ex*100,0)} cm`);U.out('v',`${fmt(U.val('v'),2)} m/s`)}
+    U.set('on',`${s.tAll>.5?Math.round(100*s.tOn/s.tAll):100}%`);U.set('err',`${fmt(s.ex*100,0)} cm`);U.out('v',`${fmt(U.val('v'),2)} m/s`);U.out('dist',`${fmt(dist,2)} m`)}
   // ---- input ----
-  const loop=K.loop(top,dt=>step(dt));
+  const loop=K.loop(top,dt=>step(Math.min(dt,.05)));
   function toWorld(e){const r=top.getBoundingClientRect();return[clamp((e.clientX-r.left-TV.w/2)/TV.sc,-.95,.95),clamp(-(e.clientY-r.top-TV.h/2)/TV.sc,-.95,.95)]}
   top.addEventListener('pointerdown',e=>{if(!TV)return;held=true;if(mode!=='drag'){mode='drag';U.segSet('mode','drag')}[s.bx,s.by]=toWorld(e);top.setPointerCapture(e.pointerId);loop.play();if(K.reduce)step(0)});
   top.addEventListener('pointermove',e=>{if(!held)return;[s.bx,s.by]=toWorld(e);if(!loop.playing)step(0)});
   ['pointerup','pointercancel'].forEach(ev=>top.addEventListener(ev,()=>held=false));
   U.seg('mode',m=>{mode=m;if(m==='auto'){let bu=0,bd=1e9;for(let i=0;i<360;i++){const u=i/360*TAU,[px,py]=ballAt(u),d=Math.hypot(px-s.bx,py-s.by);if(d<bd){bd=d;bu=u}}s.u=bu;loop.play()}});
-  U.on('v',()=>{s.tOn=0;s.tAll=0;if(!loop.playing)draw()});
+  const errLabel=host.querySelector('[data-r="err"]').nextElementSibling;
+  U.seg('task',t=>{task=t;U.el('compass').hidden=t!=='hold';errLabel.textContent=t==='hold'?'Off its spot':'Off the distance';s.tOn=0;s.tAll=0;loop.play()});
+  U.on('v',()=>{s.tOn=0;s.tAll=0;if(!loop.playing)draw()});U.on('dist',()=>{if(!loop.playing)draw()});
   host.querySelectorAll('[data-slot]').forEach(b=>b.addEventListener('click',()=>{slot=b.dataset.slot.split(',').map(Number);host.querySelectorAll('[data-slot]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));s.tOn=0;s.tAll=0;loop.play()}));
-  U.el('reset').addEventListener('click',()=>{init();mode='auto';U.segSet('mode','auto');step(0)});
+  U.el('reset').addEventListener('click',()=>{init();last=null;mode='auto';U.segSet('mode','auto');step(0)});
   init();K.redraw(draw);step(0);
 };
 
@@ -1009,6 +1025,121 @@ D['quantum-rydberg']=function(host,K){
   U.seg('mode',m=>{mode=m;U.el('rr').hidden=m!=='rabi';U.el('rc').hidden=m!=='cz';U.el('lg').innerHTML=m==='rabi'?legR:legC;if(m==='rabi'&&!K.reduce)loop.play();draw()});
   U.on('R',draw);U.on('W',()=>{tt=0;draw()});U.el('lg').innerHTML=legR;
   K.redraw(draw);draw();
+};
+
+/* ---------------------------------------------------------------------
+   QUANTUM · from the Rydberg blockade to a CNOT, step by step.
+   Two atoms, levels |0⟩, |1⟩ (ground) and |r⟩ (Rydberg). A laser pulse of
+   area θ on one atom rotates its |1⟩, |r⟩ pair:
+     |1⟩ → cos(θ/2)|1⟩ − i sin(θ/2)|r⟩,   |r⟩ → −i sin(θ/2)|1⟩ + cos(θ/2)|r⟩
+   With the blockade on, a pulse cannot touch an atom whose partner is in |r⟩
+   (the doubly excited state is shifted far off resonance). Sequence:
+   H(target) · π(control) · 2π(target) · π(control) · Z⊗Z · H(target).
+   The three pulses give diag(1,−1,−1,−1) = (Z⊗Z)·CZ; Z⊗Z cancels the single-
+   atom signs, leaving CZ, and the two Hadamards make it a CNOT.
+   --------------------------------------------------------------------- */
+D['quantum-cnot']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note" data-k="st">start</span></div>
+    <canvas data-k="circ" class="cv-circ" role="img" aria-label="The gate sequence: Hadamard on the target, three Rydberg pulses, Z on both atoms, Hadamard on the target"></canvas>
+    <canvas data-k="sc" class="cv-cnot" role="img" aria-label="The two atoms' energy levels and the four two-qubit amplitudes"></canvas>
+    <div class="status" data-k="say" role="status"></div>
+    <div class="controls">
+      ${seg('in','Input (control, target)',[['0','|00⟩'],['1','|01⟩'],['2','|10⟩'],['3','|11⟩']],'2')}
+      ${seg('bl','Blockade',[['1','On: 4 µm apart'],['0','Off: far apart']],'1')}
+      ${slider('t','Through the sequence',0,6,0.01,0)}
+    </div>
+    <div class="btnrow"><button class="btn primary" type="button" data-k="play">Play</button><button class="btn" type="button" data-k="back">Back to start</button></div>
+    <div style="overflow-x:auto;margin-top:12px"><table class="mini" data-k="tt"></table></div>
+  </div>`;
+  const U=bind(host),circ=U.el('circ'),sc=U.el('sc');
+  const STEPS=[
+    {k:'g',on:'t',lab:'H',say:'Hadamard on the target, one of the gates in Model 1: |0⟩ becomes |+⟩ and |1⟩ becomes |−⟩.'},
+    {k:'p',on:'c',th:Math.PI,lab:'π',say:'π pulse on the control. If the control is in |1⟩, the laser lifts it to the Rydberg state |r⟩.'},
+    {k:'p',on:'t',th:TAU,lab:'2π',say:'2π pulse on the target: its |1⟩ part goes up to |r⟩ and comes back with a minus sign. If the control is already in |r⟩, the blockade shifts the pair off resonance and the target cannot move at all.'},
+    {k:'p',on:'c',th:Math.PI,lab:'π',say:'π pulse on the control brings it back down. Two π pulses make 2π, so the control also returns with a minus sign.'},
+    {k:'z',lab:'Z',say:'Z on each atom (Model 1 again) cancels the single-atom minus signs. What is left is one minus sign, on |11⟩ only: a controlled-Z gate.'},
+    {k:'g',on:'t',lab:'H',say:'Hadamard on the target again. A controlled-Z between two Hadamards is a CNOT: the target flips only when the control is |1⟩.'}];
+  // 9 basis states |a b⟩, a = control, b = target, each 0, 1 or r (= 2); amplitudes as [re, im]
+  const idx=(a,b)=>3*a+b,zero=()=>Array.from({length:9},()=>[0,0]);
+  function basis(j){const s=zero();s[idx(j>>1,j&1)]=[1,0];return s}
+  function pulse(s,on,th,block){const o=s.map(v=>v.slice()),c=Math.cos(th/2),si=Math.sin(th/2);
+    for(let other=0;other<3;other++){if(block&&other===2)continue;
+      const i1=on==='c'?idx(1,other):idx(other,1),ir=on==='c'?idx(2,other):idx(other,2),[a1,b1]=s[i1],[ar,br]=s[ir];
+      // [c, -i s; -i s, c]
+      o[i1]=[c*a1+si*br,c*b1-si*ar];o[ir]=[si*b1+c*ar,-si*a1+c*br]}
+    return o}
+  function hadT(s){const o=zero(),r=Math.SQRT1_2;for(let a=0;a<3;a++){const x=s[idx(a,0)],y=s[idx(a,1)];o[idx(a,0)]=[r*(x[0]+y[0]),r*(x[1]+y[1])];o[idx(a,1)]=[r*(x[0]-y[0]),r*(x[1]-y[1])];o[idx(a,2)]=s[idx(a,2)].slice()}return o}
+  const zsign=(a,b)=>(a===1?-1:1)*(b===1?-1:1);
+  function zz(s){return s.map((v,i)=>{const g=zsign(Math.floor(i/3),i%3);return[v[0]*g,v[1]*g]})}
+  function full(s,st,block){return st.k==='p'?pulse(s,st.on,st.th,block):st.k==='z'?zz(s):hadT(s)}
+  function partial(s,st,f,block){if(st.k==='p')return pulse(s,st.on,st.th*f,block);
+    if(st.k==='z')return s.map((v,i)=>{const g=zsign(Math.floor(i/3),i%3)<0?Math.cos(Math.PI*f):1;return[v[0]*g,v[1]*g]});
+    const e=hadT(s),m=s.map((v,i)=>[(1-f)*v[0]+f*e[i][0],(1-f)*v[1]+f*e[i][1]]),n=Math.sqrt(m.reduce((q,v)=>q+v[0]*v[0]+v[1]*v[1],0))||1;return m.map(v=>[v[0]/n,v[1]/n])}
+  let inp=2,block=true,T=0,S=[];
+  function chain(j,b){const out=[basis(j)];STEPS.forEach(st=>out.push(full(out[out.length-1],st,b)));return out}
+  function stateAt(t){const k=Math.min(5,Math.floor(t)),f=t-k;return t>=6?S[6]:partial(S[k],STEPS[k],f,block)}
+  const lab=['0','1','r'],KET=j=>`|${j>>1}${j&1}⟩`;
+  function result(j,b){const f=chain(j,b)[6];let best=0,bi=0;for(let q=0;q<4;q++){const v=f[idx(q>>1,q&1)],m=v[0]*v[0]+v[1]*v[1];if(m>best){best=m;bi=q}}
+    const v=f[idx(bi>>1,bi&1)];return{to:bi,sign:v[0]<0?'−':''}}
+  function table(){const rows=[0,1,2,3].map(j=>{const r=result(j,block);return`<td>${r.sign}${KET(r.to)}</td>`}).join('');
+    const ok=block?'CNOT: the target flips when the control is |1⟩.':'Nothing happens: without the blockade the atoms never notice each other.';
+    U.el('tt').innerHTML=`<thead><tr><th>Input</th>${[0,1,2,3].map(j=>`<th>${KET(j)}</th>`).join('')}</tr></thead><tbody><tr><td>Output</td>${rows}</tr><tr><td colspan="5" style="text-align:left">${ok}</td></tr></tbody>`}
+  function recompute(){S=chain(inp,block);table();draw()}
+  // ---- drawing ----
+  function drawCirc(){const {c,w,h}=fit(circ),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),acc=css('--accent'),soft=css('--soft'),surf=css('--surface'),blue=css('--blue');
+    const nar=w<560,x0=nar?62:84,x1=w-14,yC=h*.32,yT=h*.7,sw=(x1-x0)/6,bw=Math.min(sw*.62,54),bh=Math.min(h*.26,30);
+    txt(c,'control',x0-10,yC+4,{align:'right',color:ink});txt(c,'target',x0-10,yT+4,{align:'right',color:ink});
+    line(c,[[x0,yC],[x1,yC]],ln,1.5);line(c,[[x0,yT],[x1,yT]],ln,1.5);
+    // groups under the boxes
+    const grp=(a,b,l)=>{const ga=x0+a*sw+4,gb=x0+b*sw-4;line(c,[[ga,h-12],[gb,h-12]],mut,1);txt(c,l,(ga+gb)/2,h-2,{align:'center',size:nar?9:10})};
+    grp(0,1,nar?'Model 1':'gate from Model 1');grp(1,4,'Rydberg laser pulses');grp(4,6,nar?'Model 1':'gates from Model 1');
+    const k=Math.min(5,Math.floor(T));
+    STEPS.forEach((st,i)=>{const cx=x0+(i+.5)*sw,on=i===k&&T<6,done=T>=i+1;
+      const box=(y,l,pulseBox)=>{c.fillStyle=on?(pulseBox?'rgba(255,122,51,.18)':'rgba(46,110,200,.15)'):surf;c.strokeStyle=on?(pulseBox?acc:blue):(done?ink:mut);c.lineWidth=on?2:1.2;
+        c.fillRect(cx-bw/2,y-bh/2,bw,bh);c.strokeRect(cx-bw/2,y-bh/2,bw,bh);txt(c,l,cx,y+4,{align:'center',color:ink,weight:600,size:12})};
+      if(st.k==='z'){box(yC,'Z');box(yT,'Z')}else box(st.on==='c'?yC:yT,st.lab,st.k==='p')});
+    const px=x0+Math.min(6,T)*sw;line(c,[[px,6],[px,h-18]],acc,1.5,[4,3])}
+  function pops(s){const P=[[0,0,0],[0,0,0]];s.forEach((v,i)=>{const p=v[0]*v[0]+v[1]*v[1];P[0][Math.floor(i/3)]+=p;P[1][i%3]+=p});return P}
+  function drawScene(){const {c,w,h}=fit(sc),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),acc=css('--accent'),blue=css('--blue'),soft=css('--soft');
+    const s=stateAt(T),P=pops(s),k=Math.min(5,Math.floor(T)),st=STEPS[k],pulsing=st.k==='p'&&T<6&&T>k;
+    // phones stack the atoms over the amplitudes; wide screens put them side by side
+    const nar=w<560,L=nar?{x:0,y:0,w:w,h:h*.55}:{x:0,y:0,w:w*.46,h:h},B=nar?{x:6,y:h*.57,w:w-12,h:h*.43}:{x:w*.46+20,y:0,w:w*.54-28,h:h};
+    // atoms with their level ladders
+    const ax=[L.x+L.w*(nar?.3:.27),L.x+L.w*(block?(nar?.62:.66):.86)],ay=L.y+L.h*.56,lw=Math.min(46,L.w*.2),yl=[ay+L.h*.25,ay+L.h*.13,ay-L.h*.3];
+    if(!block)txt(c,'… far apart …',(ax[0]+ax[1])/2,ay-4,{align:'center',size:10});
+    if(P[0][2]>.02){const R=block?(ax[1]-ax[0])*1.2:lw*.9;c.save();c.beginPath();c.rect(L.x,L.y+20,L.w,L.h-20);c.clip();
+      c.globalAlpha=.05+.13*P[0][2];c.fillStyle=acc;c.beginPath();c.arc(ax[0],ay,R,0,TAU);c.fill();
+      c.globalAlpha=.25+.5*P[0][2];c.strokeStyle=acc;c.lineWidth=1.2;c.setLineDash([5,4]);c.stroke();c.restore();
+      if(block)txt(c,'blockade radius',ax[0],Math.min(L.y+L.h-8,ay+R-8),{align:'center',color:acc,size:10})}
+    ['control','target'].forEach((nm,a)=>{const x=ax[a];txt(c,nm,x,L.y+14,{align:'center',color:ink});
+      if(pulsing&&(st.on==='c')===(a===0)){const g=c.createLinearGradient(x,L.y+20,x,L.y+L.h);g.addColorStop(0,'rgba(255,122,51,0)');g.addColorStop(.5,'rgba(255,122,51,.28)');g.addColorStop(1,'rgba(255,122,51,0)');c.fillStyle=g;c.fillRect(x-lw*.55,L.y+20,lw*1.1,L.h-24)}
+      [0,1,2].forEach(l=>{const y=yl[l];line(c,[[x-lw/2,y],[x+lw/2,y]],l===2?acc:ink,1.6);txt(c,`|${lab[l]}⟩`,x+lw/2+4,y+4,{size:10,color:l===2?acc:mut});
+        const p=P[a][l];if(p>.004)dot(c,x,y-7,3+9*Math.sqrt(p),l===2?acc:blue)});
+      line(c,[[x-lw*.25,yl[1]-1],[x-lw*.25,yl[2]+1]],ln,1,[2,3])});
+    // the blockade at work: the target's laser cannot reach |r⟩ while the control sits there
+    if(pulsing&&st.on==='t'&&block&&P[0][2]>.3){const x=ax[1]-lw*.25,y=(yl[1]+yl[2])/2;line(c,[[x-6,y-6],[x+6,y+6]],acc,2.2);line(c,[[x-6,y+6],[x+6,y-6]],acc,2.2);
+      txt(c,'blocked',x+10,y+4,{color:acc,size:10,weight:600})}
+    // amplitudes of the four two-qubit states, plus what sits in Rydberg states
+    const bx0=B.x,bx1=B.x+B.w,by=B.y+B.h*.5,bhh=B.h*.32,bwid=(bx1-bx0)/5,yb=B.y+B.h-6;
+    if(nar)line(c,[[0,B.y-4],[w,B.y-4]],ln,1);
+    line(c,[[bx0,by],[bx1,by]],ln,1);txt(c,'amplitude',bx0,B.y+14,{color:ink});txt(c,'+1',bx1,by-bhh+4,{align:'right',size:9});txt(c,'−1',bx1,by+bhh+4,{align:'right',size:9});
+    let pr=0;s.forEach((v,i)=>{if(Math.floor(i/3)===2||i%3===2)pr+=v[0]*v[0]+v[1]*v[1]});
+    [0,1,2,3].forEach(j=>{const v=s[idx(j>>1,j&1)][0],x=bx0+bwid*(j+.5),bw2=bwid*.5;c.fillStyle=v>=0?blue:acc;
+      const y1=by-v*bhh;c.fillRect(x-bw2/2,Math.min(by,y1),bw2,Math.abs(y1-by));txt(c,KET(j),x,yb,{align:'center',color:ink,size:nar?10:11});
+      if(Math.abs(v)>.05)txt(c,v<0?'−':'+',x,v<0?y1+12:y1-4,{align:'center',color:v<0?acc:blue,size:11,weight:600})});
+    const x=bx0+bwid*4.5,bw2=bwid*.5;c.fillStyle=soft;c.strokeStyle=acc;c.lineWidth=1;c.fillRect(x-bw2/2,by-pr*bhh,bw2,pr*bhh);if(pr>.01)c.strokeRect(x-bw2/2,by-pr*bhh,bw2,pr*bhh);
+    txt(c,nar?'in |r⟩':'in Rydberg',x,yb,{align:'center',color:acc,size:nar?10:11});txt(c,nar?'(prob.)':'(probability)',x,yb-12,{align:'center',size:9})}
+  function draw(){drawCirc();drawScene();const k=Math.min(5,Math.floor(T));
+    U.el('st').textContent=T<=0?'start':T>=6?'done':`step ${k+1} of 6`;U.out('t',T>=6?'done':`step ${Math.min(6,Math.floor(T)+1)}`);
+    let say=T<=0?`Start in ${KET(inp)}: control ${inp>>1}, target ${inp&1}. Press Play.`:T>=6?(()=>{const r=result(inp,block);return block?`Result: ${KET(inp)} → ${r.sign}${KET(r.to)}. ${(inp>>1)?'The control was |1⟩, so the target flipped.':'The control was |0⟩, so the target stayed.'}`:`Result: ${KET(inp)} → ${r.sign}${KET(r.to)}. Without the blockade the target never sees the control, and the whole sequence cancels out.`})():STEPS[k].say;
+    U.el('say').textContent=say}
+  const loop=K.loop(sc,dt=>{T=Math.min(6,T+dt/1.6);U.el('t').value=T;draw();if(T>=6){U.el('play').textContent='Play';return false}},false);
+  U.el('play').addEventListener('click',()=>{if(T>=6)T=0;U.el('play').textContent='Playing…';loop.play()});
+  U.el('back').addEventListener('click',()=>{loop.pause();T=0;U.el('t').value=0;U.el('play').textContent='Play';draw()});
+  U.on('t',()=>{loop.pause();U.el('play').textContent='Play';T=U.val('t');draw()});
+  U.seg('in',v=>{inp=+v;recompute()});U.seg('bl',v=>{block=v==='1';recompute()});
+  K.redraw(draw);recompute();
 };
 
 })();

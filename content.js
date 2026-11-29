@@ -562,7 +562,7 @@ window.SITE = {
       advisorLabel: "Instructor", advisors: [{ name: "Mian Li", email: "" }, { name: "Yang Liu", email: "" }, { name: "Irene Wei", email: "" }],
       demos: [
         { id: "vision-track", title: "Track the ball",
-          caption: "Left: what the camera sees and the color mask the pipeline keeps. Right: top view. Drag the ball or let it drive, pick where the vehicle should sit, and push the ball faster than 0.25 m/s or farther than 0.5 m to see tracking break." }
+          caption: "Left: what the camera sees and the color mask the pipeline keeps. Right: top view. Hold a position: the mecanum base slides to the side of the ball and the distance you pick. Follow the ball: the body turns until it lines up with the camera, so the ball stays in the middle of the picture, and drives in or out to keep the distance. Drag the ball faster than the vehicle can go to see tracking break." }
       ],
       structureIntro: "From a problem to a tested prototype: what the vehicle has to do, how it sees, how it moves, what it carries, and how well it tracked.",
       structure: [
@@ -660,7 +660,7 @@ window.SITE = {
     },
     {
       id: "quantum-gates", title: "Quantum logic gates in cold-atom systems", org: "Sun Yat-sen University · Science Talent Program", date: "Dec 2021 – Dec 2022",
-      summary: "A team survey of how quantum computers are built from ion traps, superconducting circuits and cold atoms. My part: cold atoms and Rydberg-atom gates.",
+      summary: "How Rydberg atoms turn the blockade effect into two-qubit gates. My part of a team survey of quantum computing on ion traps, superconducting circuits and cold atoms.",
       tags: ["Research", "Linear algebra", "Quantum computing", "Atomic physics"],
       intro: [
         "A year-long project in Sun Yat-sen University's Science Talent Program. Our team of four surveyed how quantum simulation and computing are realized on different physical platforms: ion traps, superconducting circuits and cold atoms.",
@@ -680,9 +680,11 @@ window.SITE = {
       advisors: [{ name: "Ze-Liang Xiang", email: "" }],
       demos: [
         { id: "quantum-bloch", title: "One qubit, six gates",
-          caption: "Single-qubit gates are rotations of the Bloch sphere; on a cold-atom qubit each one is a laser or microwave pulse of set length and phase. H, then Z, then H gives X. Drag the sphere to turn it." },
+          caption: "Single-qubit gates are rotations of the Bloch sphere; on a cold-atom qubit each one is a laser or microwave pulse of set length and phase. H, then Z, then H gives X. Drag the sphere to turn it. Model 3 uses H and Z again, around the Rydberg pulses." },
         { id: "quantum-rydberg", title: "Rydberg blockade",
-          caption: "Drive two atoms toward a Rydberg state. Inside the blockade radius their interaction pushes the doubly excited state off resonance, so only one atom can be excited and the pair oscillates √2 times faster. That conditional behavior is what builds a controlled-Z gate." }
+          caption: "Drive two atoms toward a Rydberg state. Inside the blockade radius their interaction pushes the doubly excited state off resonance, so only one atom can be excited and the pair oscillates √2 times faster. Whether one atom can be excited depends on the other: Model 3 turns that condition into a gate." },
+        { id: "quantum-cnot", title: "From blockade to a CNOT",
+          caption: "Pick an input and press Play, or drag the slider to step through. The Hadamard and Z gates are the single-qubit gates from Model 1; the three laser pulses in the middle are where the blockade from Model 2 does its work. A 2π pulse normally gives the target a minus sign, but while the control sits in the Rydberg state the blockade stops the target from moving, so it misses that sign. The sign then depends on the control: a controlled-Z, and between two Hadamards a CNOT. Turn the blockade off and the same sequence does nothing." }
       ],
       structureIntro: "My half of the team's talk, from the basics of qubits to how cold atoms become qubits and how Rydberg atoms entangle them.",
       structure: [
@@ -714,8 +716,16 @@ window.SITE = {
           ] },
         { title: "Gates from the blockade",
           body: [
-            "The blockade is a built-in condition: whether the target atom can be excited depends on the control atom. A $\\pi$ pulse on the control, a $2\\pi$ pulse on the target and another $\\pi$ pulse on the control flip the sign of every basis state except $|00\\rangle$, a controlled-Z gate up to single-qubit phases. Hadamard gates on the target turn it into a CNOT:",
-            { tex: ["U=\\mathrm{diag}(1,-1,-1,-1)", "\\text{CNOT}=(I\\otimes H)\\,\\text{CZ}\\,(I\\otimes H)"] },
+            "The blockade is a built-in condition: whether the target atom can be excited depends on the control atom. A gate needs exactly that, and a laser pulse is the tool. A pulse of area $2\\pi$ takes an atom from $|1\\rangle$ up to the Rydberg state $|r\\rangle$ and back with a minus sign; a $\\pi$ pulse takes it up and leaves it there. Six steps make a CNOT (Model 3):",
+            { ordered: true, list: [
+              "Hadamard on the target, a single-qubit gate from Model 1.",
+              "$\\pi$ pulse on the control: if it is in $|1\\rangle$, it goes up to $|r\\rangle$.",
+              "$2\\pi$ pulse on the target: its $|1\\rangle$ part goes up and comes back with a minus sign, unless the control is in $|r\\rangle$. Then the blockade holds the target still and it gets no sign.",
+              "$\\pi$ pulse on the control brings it back down, with a minus sign of its own.",
+              "$Z$ on each atom (Model 1) cancels the single-atom signs. One minus sign is left, on $|11\\rangle$: a controlled-Z.",
+              "Hadamard on the target again. A controlled-Z between two Hadamards flips the target only when the control is $|1\\rangle$."
+            ] },
+            { tex: ["U_{\\pi,2\\pi,\\pi}=\\mathrm{diag}(1,-1,-1,-1)", "\\text{CZ}=(Z\\otimes Z)\\,U_{\\pi,2\\pi,\\pi}=\\mathrm{diag}(1,1,1,-1)", "\\text{CNOT}=(I\\otimes H)\\,\\text{CZ}\\,(I\\otimes H)"] },
             "Defect-free atom arrays, high-fidelity gates, simulated spin models and single-photon nonlinear optics have made Rydberg atoms one of the most promising platforms for quantum computing."
           ] }
       ],
