@@ -317,10 +317,62 @@ window.SITE = {
       ],
       advisors: [{ name: "Zijie Qu", email: "zijie.qu@sjtu.edu.cn" }],
       demos: [
-        { id: "elevator-climb", title: "Ride to geostationary orbit",
-          caption: "In the frame that rotates with Earth, gravity and the centrifugal term add up to an effective potential that peaks exactly at geostationary orbit. Cut the engines at the right height and the climber coasts uphill to the peak and stops at the station." },
+        { id: "elevator-climb", title: "Where everything sits, and the ride up",
+          caption: "The chart is the net pull on 1 kg in the frame that turns with Earth: gravity minus the centrifugal push. It is zero at geostationary orbit, so the station floats there. The climber can cut its engines once its kinetic energy covers the shaded area left to climb, and past GEO the pull turns outward, so the counterweight at 90,000 km keeps the tethers taut. Press Play for the 19-hour trip next to a rocket." },
         { id: "elevator-fluid", title: "Will you black out?",
           caption: "At 100 m/s² the column of blood between heart and head weighs eleven times what it does on the ground. Fill the cabin with a liquid close to the density of blood and the pressure outside the body cancels most of it." }
+      ],
+      structureIntro: "The paper follows one carriage from the equator to the station and asks four questions: where each part has to be, what a trip costs, whether the tethers hold, and whether the passengers do.",
+      structure: [
+        { title: "Where everything sits",
+          body: [
+            "The base sits on the equator and the station in geostationary orbit (GEO), where one orbit takes exactly one day, so the station stays above the base. In the frame that turns with Earth, a kilogram on the tether feels gravity inward and a centrifugal push outward. Together they form one effective potential:",
+            { tex: ["V(r)=-\\frac{GM}{r}-\\frac{1}{2}\\,\\omega^2r^2", "V'(r_{\\text{GEO}})=0\\ \\Rightarrow\\ r_{\\text{GEO}}=\\sqrt[3]{GM/\\omega^2}"] },
+            "Below GEO the net pull points down, so anything on the tether must be lifted. Above GEO it points outward, so a counterweight placed far beyond the station pulls the tethers taut."
+          ],
+          results: [ { v: "35,786 km", l: "station height (GEO)" }, { v: "90,000 km", l: "counterweight height" }, { v: "150 × 150 × 15 m", l: "carriage, with 8 rocket engines" } ] },
+        { title: "The ride, and where the engines stop",
+          body: [
+            "The carriage rises in four stages: a jerk of 7 m/s³ up to 100 m/s², a constant 100 m/s² to the top of the troposphere at 10 km, a cruise, and a coast with the engines off. The Coriolis force is always sideways to the motion and does no work, so in the coast the effective energy is conserved. The engines can stop where the cruise speed exactly covers the climb that is left:",
+            { tex: "V(r_{\\text{GEO}})=V(r_{\\text{close}})+\\tfrac12\\,v_2^2" },
+            "The coast itself was integrated numerically under $F(r)=-GMm/r^2+m\\omega^2r$, the slope of the same potential."
+          ],
+          results: [ { v: "1.35 km/s", l: "cruise speed $v_2$, reached after 21 s" }, { v: "26,060 km", l: "engines off ($r_{\\text{close}}=32{,}440$ km)" }, { v: "≈ 19 h", l: "the whole trip: 5.4 h of cruise, about 14 h of coast" } ] },
+        { title: "Energy and payload against a rocket",
+          body: [
+            "No method can spend less per kilogram than the change in mechanical energy between the ground and the station:",
+            { tex: "E_{\\min}=\\tfrac12v_{\\text{GEO}}^2-\\frac{GM}{r_{\\text{GEO}}}+\\frac{GM}{R}=5.79\\times10^7\\ \\text{J/kg}" },
+            "A Falcon Heavy delivers 1/55 of its launch mass to the transfer orbit, while payload is 52% of the carriage's mass. With 30% efficient engines in both:",
+            { tex: ["E_{\\text{rocket}}\\approx\\frac{55\\,E_{\\min}}{0.3}=1.06\\times10^{10}\\ \\text{J/kg}", "E_{\\text{elevator}}\\approx\\frac{E_{\\min}}{0.52\\times0.3}=3.70\\times10^8\\ \\text{J/kg}"] },
+            "The rocket is faster, half the period of a Hohmann transfer orbit, but it carries far less on each trip."
+          ],
+          results: [ { v: "≈ 29 ×", l: "less energy per kg by elevator" }, { v: "5.2 h vs 19 h", l: "trip time, rocket vs elevator" }, { v: "0.71 vs 814 kg/s", l: "payload delivered per second" } ] },
+        { title: "Loads on a tether",
+          body: [
+            "Each of the four carbon-nanotube tethers, 1 m in radius, is treated as an Euler beam. Sideways it carries wind below 50 km, taking a 130 m/s jet stream as the worst case, and its share of the Coriolis force on the climbing carriage:",
+            { tex: ["q_{\\text{wind}}=\\tfrac12\\,\\rho_{\\text{air}}(h)\\,v_{\\max}^2\\,C_d\\,\\frac{dA}{dh}", "q_c=\\tfrac14\\cdot2\\omega\\,v(h)\\,\\frac{dm}{dh}"] },
+            "Along its length the counterweight pulls with the same tension $T$ everywhere. Balancing moment, shear, side load and tension on a slice $dh$ gives the beam equation, and the curvature gives the bending stress at the surface:",
+            { tex: ["EI\\,\\frac{d^4w}{dh^4}-T\\,\\frac{d^2w}{dh^2}=q", "\\sigma_{\\text{bend}}=E\\,r\\,\\frac{d^2w}{dh^2}"] }
+          ],
+          figs: [ { src: "media/space-elevator/fig-freebody.webp", caption: "A slice of the tether: how it bends (left) and every force on it (right) (paper, Figure 2)" } ] },
+        { title: "How heavy the counterweight must be",
+          body: [
+            "At 90,000 km the counterweight's centrifugal push beats its weight, and the difference is the tension it puts on the tether:",
+            { tex: ["T=M_{\\text{eff}}\\Big(\\omega^2(H+R)-\\frac{GM}{(H+R)^2}\\Big)", "T=0.4695\\ \\text{m/s}^2\\times M_{\\text{eff}}"] },
+            "More tension keeps the tether straighter and cuts the bending stress. In MATLAB we placed the side load at every height in turn, solved the beam equation by finite differences with both ends clamped, and kept the worst total stress $\\sigma_{\\text{axial}}+\\sigma_{\\text{bend}}$ for each counterweight mass."
+          ],
+          results: [ { v: "4.75 × 10⁷ kg", l: "least counterweight per tether with carbon nanotubes" }, { v: "(18 m)³", l: "that mass as a block of steel" }, { v: "1.16 × 10⁹ kg", l: "needed with high-strength steel tethers, 24 times more" } ],
+          figs: [ { src: "media/space-elevator/fig-stress-nanotube.webp", caption: "Worst stress against counterweight mass for carbon nanotube (paper, Figure 3a)" }, { src: "media/space-elevator/fig-stress-steel.webp", caption: "The same for high-strength steel (paper, Figure 3b)" } ] },
+        { title: "Keeping the passengers conscious",
+          body: [
+            "Treat the body as a 1 m column of blood. On the ground the pressure difference from head to foot is $\\rho g l$. At 100 m/s² it is eleven times larger, which drains blood from the brain. Immersed in water, the pressure outside the body cancels most of it:",
+            { tex: ["\\Delta P=\\rho_{\\text{body}}\\,a'\\,l", "\\Delta P_{\\text{water}}=(\\rho_{\\text{body}}-\\rho_0)\\,a'\\,l"] }
+          ],
+          results: [ { v: "1.05 × 10⁴ Pa", l: "on the ground" }, { v: "1.16 × 10⁵ Pa", l: "at 100 m/s², no fluid" }, { v: "5.5 × 10³ Pa", l: "at 100 m/s², immersed in water" } ] },
+        { title: "What we concluded",
+          body: [
+            "Run long enough to repay its construction, the elevator moves payload with about 29 times less energy per kilogram and over 1,000 times more payload per second than rockets, and it can leave at any time. Carbon-nanotube tethers hold with a modest counterweight, while steel would need 24 times more and still run close to failure. Fluid immersion protects passengers in this simple model, but organs of different densities and breathing in the fluid remain open problems."
+          ] }
       ],
       media: [],
       docs: [

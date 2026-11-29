@@ -533,8 +533,8 @@ D['elevator-climb']=function(host,K){
   host.innerHTML=`<div class="demo">
     <div class="demo-top"><span class="label live">Live model</span><span class="note" data-k="st">Stage 1 of 4</span></div>
     <canvas data-k="sc" class="cv-wide" role="img" aria-label="Earth, the tether to geostationary orbit, the climber and a rocket on its transfer orbit"></canvas>
-    <canvas data-k="ch" class="cv-chart" role="img" aria-label="Effective potential along the tether with the climber's energy"></canvas>
-    <div class="legend"><span><i style="background:var(--muted)"></i>effective potential V(r)</span><span><i style="background:var(--accent)"></i>climber's energy</span><span><i style="background:var(--blue)"></i>rocket</span></div>
+    <canvas data-k="ch" class="cv-chart" role="img" aria-label="Net pull on one kilogram along the tether, which sets where the engines stop, where the station sits and why the counterweight keeps the tether taut"></canvas>
+    <div class="legend"><span><i style="background:var(--ink)"></i>net pull on 1 kg: gravity minus centrifugal</span><span><i style="background:var(--accent)"></i>climber; shaded area = its ½v² at cruise</span><span><i style="background:var(--blue)"></i>rocket</span></div>
     <div class="controls"><div class="ctl"><span class="ctl-l"><span>Animation</span></span><div class="btnrow"><button class="btn" type="button" data-k="pp">Play</button></div></div>${slider('u','Time',0,1000,1,0)}</div>
     ${readout([['alt','Altitude'],['v','Climb speed'],['G','Passengers feel'],['rk','Rocket']])}
     <div style="overflow-x:auto;margin-top:2px"><table class="mini"><thead><tr><th>Per trip, from the paper</th><th>Rocket</th><th>Elevator</th></tr></thead><tbody>
@@ -548,8 +548,6 @@ D['elevator-climb']=function(host,K){
   const uToT=u=>u<=120?u/120*M.t12:M.t12+(u-120)/880*(M.tEnd-M.t12);
   const stName=['','Stage 1 · jerk to 100 m/s²','Stage 2 · 100 m/s² to 10 km','Stage 3 · cruising at 1.35 km/s','Stage 4 · engines off, coasting','Docked at the station'];
   const hms=t=>t<120?`${fmt(t,1)} s`:`${Math.floor(t/3600)} h ${String(Math.floor(t%3600/60)).padStart(2,'0')} min`;
-  // energy trace for the chart
-  const trace=[];for(let i=0;i<=600;i++){const T=uToT(i/600*1000),s=M.at(T);trace.push([T,s.r,M.V(s.r)+.5*s.v*s.v])}
   function rocket(T){const tt=Math.min(T,M.Tt/2),Mn=TAU*tt/M.Tt;let E=Mn;for(let i=0;i<30;i++)E-= (E-M.e*Math.sin(E)-Mn)/(1-M.e*Math.cos(E));
     const b=M.a*Math.sqrt(1-M.e*M.e);return{x:-(M.a*(Math.cos(E)-M.e)),y:-b*Math.sin(E),done:T>=M.Tt/2}}
   function draw(){const u=+uS.value,T=uToT(u),s=M.at(T),R=M.R,rG=M.rG;
@@ -563,7 +561,7 @@ D['elevator-climb']=function(host,K){
     c.save();c.setLineDash([4,5]);c.strokeStyle=ln;c.beginPath();c.arc(X(0),Y(0),rG*k,-.55,.55);c.stroke();c.restore();
     // rocket transfer orbit (lower half: prograde)
     const tr=[];for(let i=0;i<=120;i++){const E=Math.PI*i/120,b=M.a*Math.sqrt(1-M.e*M.e);tr.push([X(-(M.a*(Math.cos(E)-M.e))),Y(-b*Math.sin(E))])}line(c,tr,blue,1.2,[5,4]);
-    dot(c,X(rk.x),Y(rk.y),4.5,blue,surf,1.5);txt(c,'rocket · Hohmann transfer',X((rG-R)/2),Y(-M.a*Math.sqrt(1-M.e*M.e))+16,{align:'center',color:blue});
+    dot(c,X(rk.x),Y(rk.y),4.5,blue,surf,1.5);txt(c,'rocket · Hohmann transfer',X((rG-R)/2),Y(-M.a*Math.sqrt(1-M.e*M.e))+(w<560?-8:16),{align:'center',color:blue});
     // Earth
     dot(c,X(0),Y(0),R*k,soft,mut,1.2);txt(c,'Earth',X(0),Y(0)+4,{align:'center',color:ink});
     arrow(c,X(0)+R*k*.55,Y(0)-R*k*1.25,X(0)-R*k*.55,Y(0)-R*k*1.25,mut,1.2,6);
@@ -573,14 +571,22 @@ D['elevator-climb']=function(host,K){
     txt(c,'counterweight at 90,000 km →',w-6,Y(0)+40,{align:'right'});
     // climber
     const cx=X(s.r);c.fillStyle=acc;c.fillRect(cx-5,Y(0)-6,10,12);c.strokeStyle=surf;c.lineWidth=1.5;c.strokeRect(cx-5,Y(0)-6,10,12);
-    if(s.st===4)txt(c,'coasting',cx,Y(0)-14,{align:'center',color:acc});
+    if(s.st===4&&w>=560)txt(c,'coasting',cx,Y(0)-14,{align:'center',color:acc});
     if(M.rc&&s.st<4){c.save();c.globalAlpha=.6;line(c,[[X(M.rc),Y(0)-7],[X(M.rc),Y(0)+7]],acc,1.5);c.restore();txt(c,'engines off',X(M.rc),Y(0)+24,{align:'center',color:acc})}
-    // chart: V(r) and the climber's energy
-    const C=fit(ch),altMax=50e3,P=plot(C.c,C.w,C.h,{x:[0,altMax],y:[-64,-8],xt:[0,10e3,20e3,30e3,40e3,50e3],yt:[-60,-45,-30,-15],xf:v=>v?`${v/1e3}k`:'0',xl:'altitude (km)',yl:'energy per kg (MJ)'});
-    const VP=[];for(let i=0;i<=300;i++){const a=altMax*i/300;VP.push([P.X(a),P.Y(M.V(R+a*1e3)/1e6)])}
-    P.clip(()=>{line(C.c,VP,mut,2);const tp=trace.filter(p=>p[0]<=T).map(p=>[P.X((p[1]-R)/1e3),P.Y(p[2]/1e6)]);tp.push([P.X((s.r-R)/1e3),P.Y((M.V(s.r)+.5*s.v*s.v)/1e6)]);line(C.c,tp,acc,2)});
-    const gx=P.X((rG-R)/1e3);C.c.save();C.c.setLineDash([3,3]);line(C.c,[[gx,P.y1],[gx,P.y0]],ln,1);C.c.restore();txt(C.c,'GEO: the peak',gx+5,P.Y(M.V(rG)/1e6)-8);
-    const xr=P.X((s.r-R)/1e3),Vr=M.V(s.r)/1e6,Er=(M.V(s.r)+.5*s.v*s.v)/1e6;line(C.c,[[xr,P.Y(Vr)],[xr,P.Y(Math.min(-8,Er))]],acc,1.5,[2,2]);dot(C.c,xr,P.Y(Vr),4.5,acc,css('--surface'))}
+    // chart: net pull on 1 kg along the tether (gravity minus the centrifugal push, rotating frame).
+    // Its zero puts the station at GEO; the area under it from engine cut-off to GEO equals ½v² at cruise;
+    // beyond GEO it turns outward, so the counterweight pulls the tether taut with T = 0.47 N per kg.
+    const C=fit(ch),cc=C.c,hMax=100e3,nar=C.w<560,net=hk=>{const r=R+hk*1e3;return M.GM/(r*r)-M.w*M.w*r};
+    const P=plot(cc,C.w,C.h,{x:[0,hMax],y:[-.75,1.3],xt:[0,20e3,40e3,60e3,80e3,100e3],yt:[-.5,0,.5,1],xf:v=>v?`${v/1e3}k`:'0',yf:v=>fmt(v,1),xl:'altitude (km)',yl:nar?'net pull on 1 kg (N)':'net pull on 1 kg, toward Earth (N)'});
+    const hc=(M.rc-R)/1e3,hg=(rG-R)/1e3,hw=90e3,yz=P.Y(0),fill=(a,b,col,al)=>{cc.save();cc.globalAlpha=al;cc.fillStyle=col;cc.beginPath();cc.moveTo(P.X(a),yz);for(let i=0;i<=80;i++){const hk=a+(b-a)*i/80;cc.lineTo(P.X(hk),P.Y(net(hk)))}cc.lineTo(P.X(b),yz);cc.closePath();cc.fill();cc.restore()};
+    P.clip(()=>{fill(hc,hg,acc,.28);fill(hg,hMax,mut,.13);line(cc,[[P.x0,yz],[P.x1,yz]],mut,1);
+      const pts=[];for(let i=0;i<=400;i++){const hk=hMax*i/400;pts.push([P.X(hk),P.Y(net(hk))])}line(cc,pts,ink,2)});
+    const vm=(hk,col)=>{cc.save();cc.setLineDash([3,3]);line(cc,[[P.X(hk),P.y1],[P.X(hk),P.y0]],col,1);cc.restore()};vm(hc,acc);vm(hg,ink);vm(hw,ink);
+    if(!nar)txt(cc,'9.8 at the ground ↑',P.x0+6,P.y1+12);
+    txt(cc,'engines off',P.X(hc)+4,P.Y(1.12),{color:acc});txt(cc,'GEO station',P.X(hg)+4,P.Y(.88),{color:ink});txt(cc,'counterweight',P.X(hw)-4,P.Y(.64),{align:'right',color:ink});
+    txt(cc,nar?'area = ½v²':'shaded area = ½v² at cruise',(P.X(hc)+P.X(hg))/2,yz+15,{align:'center',color:acc});
+    if(!nar){txt(cc,'0 here: the station floats',P.X(hg)+4,P.Y(-.3));txt(cc,`${fmt(-net(hw),2)} N outward per kg: keeps the tether taut`,P.X(hw)-4,P.Y(-.62),{align:'right'})}
+    const hs=(s.r-R)/1e3,ns=net(hs);if(ns<1.3)dot(cc,P.X(hs),P.Y(ns),5,acc,surf,2)}
   const loop=K.loop(sc,dt=>{let u=+uS.value;u+=dt*(u<120?60:75);if(u>=1000){uS.value=1000;draw();sync(false);return false}uS.value=u;draw()},false);
   const sync=on=>{pp.textContent=on?'Pause':(+uS.value>=1000?'Replay':'Play')};
   loop.onstop=()=>sync(false);
