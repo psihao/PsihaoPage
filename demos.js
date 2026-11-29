@@ -425,6 +425,9 @@ D['maglev-design']=function(host,K){
       c = 0.528818979, d = 0.71397220, h = 11.220002; C, S Fresnel integrals).
    §5 constant normal acceleration: dθ/ds = aₙ / v², v0 = 15 m/s, aₙ = 2g.
    Felt through the seat (normal): G = (v² κ + g cos θ) / g.
+   Your loop: θ(s) = π (s/S)^(p+1) up to the top, mirrored for the way down,
+      so the curvature grows as s^p (p = 0 a circle, p = 1 a clothoid),
+      scaled to the chosen height and stretched sideways by the width factor.
    --------------------------------------------------------------------- */
 const RC=(function(){let cache=null;const g=9.81,ds=0.02;
   function resample(P){const out=[P[0]];let need=ds,cur=P[0];
@@ -457,7 +460,12 @@ const RC=(function(){let cache=null;const g=9.81,ds=0.02;
     const qe=[x,y];for(let z=.01;z<=9;z+=.01)q.push([qe[0]+z,qe[1]]);
     const con=track(q,[0,0],qe,'constant');
     return{circle,kan,con}}
-  return{get:()=>cache||(cache=build()),at,g,ds}})();
+  function custom(p,H,ax){const M=6000,half=[[0,0]];let x=0,y=0;
+    for(let i=1;i<=M;i++){const t=(i-.5)/M,th=Math.PI*Math.pow(t,p+1);x+=Math.cos(th)/M;y+=Math.sin(th)/M;half.push([x,y])}
+    const k=H/y,xt=x*k*ax,pts=[];for(let z=-9;z<0;z+=.01)pts.push([z,0]);half.forEach(([a,b])=>pts.push([a*k*ax,b*k]));
+    for(let i=M-1;i>=0;i--)pts.push([2*xt-half[i][0]*k*ax,half[i][1]*k]);const ex=[2*xt,0];for(let z=.01;z<=9;z+=.01)pts.push([ex[0]+z,0]);
+    return track(pts,[0,0],ex,'custom')}
+  return{get:()=>cache||(cache=build()),custom,at,g,ds}})();
 
 /* single rider through one loop: returns time series, entry aligned at t = 0 */
 function rideLoop(T,v0,pre,post){const g=RC.g,ds=T.ds,y0=T.y[T.iE],sE=T.iE*ds,sX=T.iX*ds,dt=.002;
@@ -469,40 +477,47 @@ function rideLoop(T,v0,pre,post){const g=RC.g,ds=T.ds,y0=T.y[T.iE],sE=T.iE*ds,sX
 D['coaster-loops']=function(host,K){
   host.innerHTML=`<div class="demo">
     <div class="demo-top"><span class="label live">Live model</span><span class="note">side views to scale · one rider each</span></div>
-    <canvas data-k="tr" class="cv-wide" role="img" aria-label="The three loops side by side at real scale with a rider on each"></canvas>
-    <div class="legend"><span><i style="background:var(--c3)"></i>Circle · Flip Flap 1895</span><span><i style="background:var(--blue)"></i>Clothoid · Kanonen fit</span><span><i style="background:var(--accent)"></i>Constant aₙ = 2 g</span></div>
+    <canvas data-k="tr" class="cv-loops" role="img" aria-label="The three loops from the report and your own loop, side by side at real scale with a rider on each"></canvas>
+    <div class="legend"><span><i style="background:var(--c3)"></i>Circle · Flip Flap 1895</span><span><i style="background:var(--blue)"></i>Clothoid · Kanonen fit</span><span><i style="background:var(--accent)"></i>Constant aₙ = 2 g</span><span><i style="background:var(--good)"></i>Your loop</span></div>
     <canvas data-k="ch" class="cv-chart" role="img" aria-label="g-force felt through the seat against time for each loop"></canvas>
     <div class="controls"><div class="ctl"><span class="ctl-l"><span>Animation</span></span><div class="btnrow"><button class="btn" type="button" data-k="pp">Pause</button></div></div>${slider('t','Time from loop entry',-0.15,6,0.01,-0.15)}</div>
+    <p class="ctl-head">Shape your loop</p>
+    <div class="controls">${slider('lp','Shape',0,2,0.05,0.5)}${slider('lh','Height',5,30,0.5,12)}${slider('lw','Width',0.6,1.4,0.02,0.9)}${slider('lv','Speed over the top',3,16,0.1,9)}</div>
     <div style="overflow-x:auto"><table class="mini"><thead><tr><th>Loop</th><th>Entry speed</th><th>Jump at entry</th><th>Peak</th><th>At the top</th><th>Fastest change</th></tr></thead><tbody data-k="tb"></tbody></table></div>
   </div>`;
   const U=bind(host),cv=U.el('tr'),ch=U.el('ch'),tS=U.el('t'),pp=U.el('pp');
   const T=RC.get(),g=RC.g;
   const kTopY=Math.max(...T.kan.y),kanV=Math.sqrt(8.43*8.43+2*g*(kTopY-T.kan.y[T.kan.iE])); // crosses the top at 8.43 m/s, the report's front-seat speed
-  const L=[{T:T.circle,v0:15.65,col:'--c3',name:'Circle',sub:'r = 3.81 m'},{T:T.kan,v0:kanV,col:'--blue',name:'Clothoid',sub:'Kanonen fit'},{T:T.con,v0:15,col:'--accent',name:'Constant aₙ',sub:'2 g, our design'}];
-  let tEnd=0;L.forEach(o=>{o.r=rideLoop(o.T,o.v0,.15,.15);tEnd=Math.max(tEnd,o.r.t[o.r.t.length-1])});tS.max=tEnd.toFixed(2);
-  // stats
-  L.forEach(o=>{const r=o.r,n=r.t.length;let i0=r.t.findIndex(t=>t>=0),pk=-9,top=0,ymax=-1e9,rate=0,inst=false;
+  const L=[{T:T.circle,v0:15.65,col:'--c3',name:'Circle',sub:'r = 3.81 m'},{T:T.kan,v0:kanV,col:'--blue',name:'Clothoid',sub:'Kanonen fit'},{T:T.con,v0:15,col:'--accent',name:'Constant aₙ',sub:'2 g, our design'},{col:'--good',name:'Your loop',sub:''}];
+  function stats(o){const r=o.r,n=r.t.length;let i0=r.t.findIndex(t=>t>=0),pk=-9,top=0,ymax=-1e9,rate=0,inst=false;
     for(let i=0;i<n;i++){pk=Math.max(pk,r.G[i]);const y=RC.at(o.T,o.T.y,r.s[i]);if(y>ymax){ymax=y;top=r.G[i]}if(i){const d=Math.abs(r.G[i]-r.G[i-1]);if(d>.25)inst=true;else rate=Math.max(rate,d/.002)}}
-    o.jump=r.G[Math.min(n-1,i0+2)]-r.G[Math.max(0,i0-2)];o.pk=pk;o.top=top;o.rate=inst?'instant':`${fmt(rate,1)} g/s`});
-  U.el('tb').innerHTML=L.map(o=>`<tr><td><span style="color:var(${o.col})">●</span> ${o.name}</td><td class="num">${fmt(o.v0,1)} m/s</td><td class="num">${sgn(o.jump,2)} g</td><td class="num">${fmt(o.pk,2)} g</td><td class="num">${fmt(o.top,2)} g</td><td class="num">${o.rate}</td></tr>`).join('');
-  let t=-.15;const sAt=(o,t)=>{const r=o.r,i=clamp(Math.round((t-r.t[0])/.002),0,r.t.length-1);return i};
+    o.jump=r.G[Math.min(n-1,i0+2)]-r.G[Math.max(0,i0-2)];o.pk=pk;o.top=top;o.rate=inst?'instant':`${fmt(rate,1)} g/s`}
+  let tEnd=0;
+  function yours(){const Y=L[3],p=U.val('lp'),H=U.val('lh'),vt=U.val('lv');Y.T=RC.custom(p,H,U.val('lw'));Y.v0=Math.sqrt(vt*vt+2*g*H);Y.sub=`${fmt(H,1)} m tall`;Y.r=rideLoop(Y.T,Y.v0,.15,.15);stats(Y);
+    U.out('lp',p<.03?'circle':Math.abs(p-1)<.03?'clothoid':`p = ${fmt(p,2)}, ${p<1?'rounder':'sharper top'}`);U.out('lh',`${fmt(H,1)} m`);U.out('lw',`× ${fmt(U.val('lw'),2)}`);U.out('lv',`${fmt(vt,1)} m/s`);
+    tEnd=Math.max(...L.map(o=>o.r.t[o.r.t.length-1]));tS.max=tEnd.toFixed(2);if(t>tEnd)t=tEnd;
+    U.el('tb').innerHTML=L.map(o=>`<tr><td><span style="color:var(${o.col})">●</span> ${o.name}</td><td class="num">${fmt(o.v0,1)} m/s</td><td class="num">${sgn(o.jump,2)} g</td><td class="num">${fmt(o.pk,2)} g</td><td class="num">${fmt(o.top,2)} g</td><td class="num">${o.rate}</td></tr>`).join('')}
+  L.slice(0,3).forEach(o=>{o.r=rideLoop(o.T,o.v0,.15,.15);stats(o)});
+  let t=-.15;yours();const sAt=(o,t)=>{const r=o.r,i=clamp(Math.round((t-r.t[0])/.002),0,r.t.length-1);return i};
   function draw(){U.out('t',`${t>=0?'+':'−'}${fmt(Math.abs(t),2)} s`);
     const {c,w,h}=fit(cv),ink=css('--ink'),mut=css('--muted'),ln=css('--line');
     // layout: entry heights aligned, loops side by side
     const boxes=L.map(o=>{const Tk=o.T,y0=Tk.y[Tk.iE];let x0=1e9,x1=-1e9,y1=0;const a=Math.max(0,Tk.iE-Math.round(3.5/Tk.ds)),b=Math.min(Tk.n-1,Tk.iX+Math.round(3.5/Tk.ds));
       for(let i=a;i<=b;i+=5){x0=Math.min(x0,Tk.x[i]);x1=Math.max(x1,Tk.x[i]);y1=Math.max(y1,Tk.y[i]-y0)}return{a,b,x0,x1,y0,y1}});
-    const gap=2.5,W=boxes.reduce((s,b)=>s+b.x1-b.x0,0)+gap*2,Hm=Math.max(...boxes.map(b=>b.y1)),pad=10,lab=30,sc=Math.min((w-2*pad)/W,(h-pad-lab-14)/Hm);
-    let ox=(w-W*sc)/2;const base=h-lab;
-    L.forEach((o,j)=>{const b=boxes[j],Tk=o.T,X=x=>ox+(x-b.x0)*sc,Y=y=>base-(y-b.y0)*sc,col=css(o.col);
+    const gap=2.5,pad=10,lab=30,rows=w<560?[[0,1],[2,3]]:[[0,1,2,3]],rh=h/rows.length;
+    const Wr=rows.map(r=>r.reduce((s,j)=>s+boxes[j].x1-boxes[j].x0,0)+gap*(r.length-1)),Hr=rows.map(r=>Math.max(...r.map(j=>boxes[j].y1)));
+    const sc=Math.min(...rows.map((r,i)=>Math.min((w-2*pad)/Wr[i],(rh-pad-lab-14)/Hr[i])));
+    rows.forEach((r,ri)=>{let ox=(w-Wr[ri]*sc)/2;const base=rh*(ri+1)-lab;r.forEach(j=>{const o=L[j],b=boxes[j],Tk=o.T,X=x=>ox+(x-b.x0)*sc,Y=y=>base-(y-b.y0)*sc,col=css(o.col);
       c.strokeStyle=ln;c.lineWidth=1;c.beginPath();c.moveTo(X(b.x0)-4,base+3);c.lineTo(X(b.x1)+4,base+3);c.stroke();
       const pts=[];for(let i=b.a;i<=b.b;i+=3)pts.push([X(Tk.x[i]),Y(Tk.y[i])]);line(c,pts,col,2.2);
       txt(c,o.name,X((b.x0+b.x1)/2),base+16,{align:'center',color:ink,size:11.5});txt(c,o.sub,X((b.x0+b.x1)/2),base+28,{align:'center',size:10.5});
       const i=sAt(o,t),s=o.r.s[i],k=clamp(Math.round(s/Tk.ds),0,Tk.n-1),px=X(Tk.x[k]),py=Y(Tk.y[k]),th=Tk.th[k],ix=-Math.sin(th),iy=-Math.cos(th);
       dot(c,px+ix*5,py+iy*5,5.5,col,css('--surface'),2);
       const G=o.r.G[i];txt(c,`${fmt(G,1)} g`,px+ix*21,py+iy*21+4,{align:'center',color:ink,weight:500});
-      ox+=(b.x1-b.x0+gap)*sc});
+      ox+=(b.x1-b.x0+gap)*sc})});
     // chart
-    const C=fit(ch),P=plot(C.c,C.w,C.h,{x:[-.15,tEnd],y:[-1,8],xt:ticks(0,tEnd,6),yt:[0,2,4,6,8],xf:v=>v.toFixed(1),yf:v=>v+' g',xl:'time from loop entry (s)',yl:'felt through the seat'});
+    const gHi=Math.max(8,Math.ceil(Math.max(...L.map(o=>o.pk))/2)*2),gLo=Math.min(-1,Math.floor(Math.min(...L.map(o=>Math.min(...o.r.G)))));
+    const C=fit(ch),P=plot(C.c,C.w,C.h,{x:[-.15,tEnd],y:[gLo,gHi],xt:ticks(0,tEnd,6),yt:ticks(Math.ceil(gLo/2)*2,gHi,5),xf:v=>v.toFixed(1),yf:v=>v+' g',xl:'time from loop entry (s)',yl:'felt through the seat'});
     P.clip(()=>{line(C.c,[[P.X(0),P.y1],[P.X(0),P.y0]],ln,1,[3,3]);L.forEach(o=>{const r=o.r,pts=[];for(let i=0;i<r.t.length;i+=3)pts.push([P.X(r.t[i]),P.Y(r.G[i])]);line(C.c,pts,css(o.col),2)})});
     const x=P.X(t);line(C.c,[[x,P.y1],[x,P.y0]],ink,1);L.forEach(o=>{const i=sAt(o,t);dot(C.c,x,P.Y(o.r.G[i]),4,css(o.col),css('--surface'))})}
   let hold=0;
@@ -510,6 +525,7 @@ D['coaster-loops']=function(host,K){
   const sync=()=>{pp.textContent=loop.playing?'Pause':'Play'};sync();
   pp.addEventListener('click',()=>{loop.playing?loop.pause():loop.play();sync()});
   U.on('t',()=>{t=+tS.value;loop.pause();sync();draw()});
+  ['lp','lh','lw','lv'].forEach(k=>U.on(k,()=>{yours();draw()}));
   K.redraw(draw);draw();
 };
 

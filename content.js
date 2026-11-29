@@ -280,8 +280,8 @@ window.SITE = {
       ],
       advisors: [],
       demos: [
-        { id: "coaster-loops", title: "Three loops",
-          caption: "Ride each loop at its real size and watch the g-force the seat pushes on you. The circle jumps at the entry, the fitted clothoid ramps up, and the constant-aₙ loop keeps its centripetal part fixed at 2 g, so what you feel only changes as gravity turns around you." },
+        { id: "coaster-loops", title: "Three loops, and one of yours",
+          caption: "Ride each loop at its real size and watch the g-force the seat pushes on you. The circle jumps at the entry, the fitted clothoid ramps up, and the constant-aₙ loop keeps its centripetal part fixed at 2 g, so what you feel only changes as gravity turns around you. The green loop is yours: Shape sets how its curvature builds up from the entry to the top, as s^p, where 0 is a circle, 1 a clothoid like the Kanonen fit and 2 a sharper top. Set its height, width and speed over the top, and it rides the same way as the other three." },
         { id: "coaster-seat", title: "Where you sit",
           caption: "The Kanonen train as twenty point masses on the fitted loop, sharing one speed set by energy conservation and calibrated to the 1.3 s it takes to pass the top. Pick a seat to follow its g-force through the whole loop next to the front and back seats; tap the time chart to jump to a moment." }
       ],
