@@ -355,9 +355,10 @@ D['gap-check']=function(host,K){
     ${seg('tab','Check',[['rope','Rope and winch'],['servo','Servo leg']],'rope')}
     <canvas data-k="cv" class="cv-wide cv-check" role="img" aria-label="The report's rope-tension and servo-torque checks, drawn live"></canvas>
     <div class="controls" data-k="c-rope">${slider('l','Load position l (rear rope)',25,681,1,353)}${slider('R','Rope length R',690,780,1,706)}${slider('m','Load m',.5,3,.1,1.7)}</div>
+    <div class="btnrow" data-k="b-rope" style="margin-top:10px"><button class="btn primary" type="button" data-k="rplay">Pause</button><span class="note">The two worm-gear motors turn together: one winds rope in, the other lets it out.</span></div>
     <div class="controls" data-k="c-servo" style="display:none">${slider('sv','Servo turned since the foot touched',0,30,.1,0)}${slider('M','Vehicle mass M',2,4,.1,2.8)}${slider('ms','Load m',0,2.6,.1,1.7)}</div>
     <div class="btnrow" data-k="b-servo" style="display:none;margin-top:10px"><button class="btn primary" type="button" data-k="splay">Play</button><span class="note">From the moment the foot touches: the servo keeps turning and props the frame up.</span></div>
-    <div data-k="r-rope">${readout([['t1','T1 rear rope'],['t2','T2 front rope'],['th','Angle θ'],['pk','Peak on the run'],['wq','Worm gear, of 11'],['sh','Rod shear']])}</div>
+    <div data-k="r-rope">${readout([['t1','T1 rear rope'],['t2','T2 front rope'],['q1','Rear motor, of 11'],['q2','Front motor, of 11'],['th','Angle θ'],['pk','Peak on the run'],['wq','Motor at the peak'],['sh','Rod shear']])}</div>
     <div data-k="r-servo" style="display:none">${readout([['m1','½Mg · l3'],['m2','mg · l4'],['fl','F_link at the foot'],['ti','Frame lifted by'],['fr','F_rod, this angle'],['tq','Servo torque, of 32.7'],['sf','Safety factor']])}</div>
   </div>`;
   const U=bind(host),cv=U.el('cv'),noteEl=U.el('note'),G=9.81,D0=683,DEG=Math.PI/180;
@@ -373,12 +374,25 @@ D['gap-check']=function(host,K){
     for(let x=25;x<=R-25+1e-9;x+=(R-50)/240){const r=rope(x,R,m);pts.push([x,r.T1,r.T2,r.th]);const T=Math.max(r.T1,r.T2);if(T>pk.T)pk={T,l:x,th:r.th}}
     return{R,m,l,cur:rope(l,R,m),pts,pk}}
   function drawRope(c,w,h){const o=ropeAll(),r=o.cur,ink=css('--ink'),mut=css('--muted'),acc=css('--accent'),blue=css('--blue'),good=css('--good'),surf=css('--surface'),ln=css('--line');
-    const nar=w<560,L=nar?{x:0,y:0,w,h:h*.46}:{x:0,y:0,w:w*.48,h},B=nar?{x:0,y:h*.5,w,h:h*.5}:{x:w*.5,y:0,w:w*.5,h};
-    // geometry, true to scale
-    const hb=Math.sqrt(Math.pow(o.R/2,2)-Math.pow(D0/2,2))+100,sc=Math.min((L.w-(nar?64:96))/D0,(L.h-60)/hb),x0=L.x+(L.w-D0*sc)/2,y0=L.y+Math.max(30,(L.h-hb*sc)/2);
+    const nar=w<560,L=nar?{x:0,y:0,w,h:h*.54}:{x:0,y:0,w:w*.48,h},B=nar?{x:0,y:h*.56,w,h:h*.44}:{x:w*.5,y:0,w:w*.5,h};
+    // geometry, true to scale, with the two worm-gear motors above the rods
+    const top=nar?62:92,hb=Math.sqrt(Math.pow(o.R/2,2)-Math.pow(D0/2,2))+100,sc=Math.min((L.w-(nar?64:96))/D0,(L.h-top-34)/hb),x0=L.x+(L.w-D0*sc)/2,y0=L.y+top+Math.max(0,(L.h-top-34-hb*sc)/2);
     const P=(x,y)=>[x0+x*sc,y0-y*sc],r1=P(0,0),r2=P(D0,0),pl=P(r.a,-r.h);
     c.save();c.setLineDash([4,4]);line(c,[r1,r2],mut,1);c.restore();
-    txt(c,`D = ${D0} mm`,(r1[0]+r2[0])/2,y0-8,{align:'center'});
+    txt(c,`D = ${D0} mm`,(r1[0]+r2[0])/2,y0+14,{align:'center'});
+    // each motor's drum (28 mm) carries one segment: torque = T × 14 mm, against the 11 kg·cm rating
+    [[0,r.T1,ink,'rear'],[1,r.T2,blue,'front']].forEach(([i,T,col,nm])=>{const sg=i?-1:1,rod=i?r2:r1,dc=P(i?D0-46:46,30),rd=nar?12:17,q=T*1.4/G,fr=Math.min(1,q/11);
+      line(c,[rod,[dc[0]-sg*rd*.2,dc[1]+rd*.95]],acc,2);
+      c.fillStyle=css('--soft');c.strokeStyle=ink;c.lineWidth=1;c.fillRect(dc[0]-rd*1.35,dc[1]-rd*1.35,rd*2.7,rd*2.7);c.strokeRect(dc[0]-rd*1.35,dc[1]-rd*1.35,rd*2.7,rd*2.7);
+      c.save();c.strokeStyle=col;c.globalAlpha=.85;c.lineWidth=1.5+5*fr;c.lineCap='round';c.beginPath();c.arc(dc[0],dc[1],rd*1.35+5,-Math.PI/2-1,-Math.PI/2+1);c.stroke();c.restore();
+      dot(c,dc[0],dc[1],rd,surf,ink,1.5);const an=(i?-1:1)*o.l/14;for(let k=0;k<3;k++){const a=an+k*TAU/3;line(c,[dc,[dc[0]+Math.cos(a)*rd*.85,dc[1]+Math.sin(a)*rd*.85]],ink,1.4)}dot(c,dc[0],dc[1],2.2,ink);
+      // load gauge
+      const gw=nar?70:116,gx=i?Math.min(L.x+L.w-gw-4,dc[0]+rd*1.4-gw):Math.max(L.x+4,dc[0]-rd*1.4),gy=dc[1]-rd*1.35-22,gh=nar?7:9;
+      c.fillStyle=css('--soft');c.fillRect(gx,gy,gw,gh);c.fillStyle=fr>.8?css('--warn'):col;c.fillRect(gx,gy,gw*fr,gh);c.strokeStyle=ln;c.lineWidth=1;c.strokeRect(gx+.5,gy+.5,gw-1,gh-1);
+      const win=(ldir>0)===(i===1),act=ldir===0?'':nar?(win?' · in':' · out'):(win?' · winds in':' · lets out'),al={align:i?'right':'left'},ax=gx+(i?gw:0);
+      txt(c,nar?`${fmt(q,2)} kg·cm`:`${fmt(q,2)} of 11 kg·cm`,ax,gy-6,{...al,size:nar?10.5:11.5,color:col,weight:600});
+      txt(c,`${nm}${nar?'':' motor'}${act}`,ax,gy-(nar?19:22),{...al,size:10,color:ink});
+      U.set(i?'q2':'q1',`${fmt(q,2)} kg·cm`)});
     // a slack segment hangs in a loose curve of its own length
     const loose=(q,len)=>{const ch=Math.hypot(q[0]-pl[0],q[1]-pl[1])/sc,sag=Math.sqrt(Math.max(0,3*ch*(len-ch)/8))*sc,mx=(q[0]+pl[0])/2,my=(q[1]+pl[1])/2;
       c.save();c.strokeStyle=acc;c.lineWidth=1.5;c.setLineDash([5,4]);c.beginPath();c.moveTo(pl[0],pl[1]);c.quadraticCurveTo(mx,my+2*sag,q[0],q[1]);c.stroke();c.restore();
@@ -485,6 +499,7 @@ D['gap-check']=function(host,K){
     U.set('tq',up?`${fmt(o.kgcm,2)} kg·cm`:'0');U.set('sf',up?(o.kgcm>.05?`${fmt(32.7/o.kgcm,1)}×`:'pivot takes it'):'leg unloaded');
     U.out('sv',`${fmt(sv,1)}°`);U.out('M',`${fmt(o.M,1)} kg`);U.out('ms',`${fmt(o.m,1)} kg`);
     noteEl.textContent=!up?'The load outweighs the frame: the leg carries nothing':sv<.05?'Figure 23 · the foot touches: 4.46 kg·cm in the report':sv>LIFT-.3?'Fully up: the foot sits under the leg pivot, which takes the load':'The servo keeps turning and props the frame up'}
+  let ldir=0;
   function draw(){const {c,w,h}=fit(cv);(tab==='rope'?drawRope:drawServo)(c,w,h)}
   const sAt=t=>t<.6?0:t<3.4?LIFT*ease((t-.6)/2.8):t<4.8?LIFT:t<7.4?LIFT*(1-ease((t-4.8)/2.6)):0;
   const sloop=K.loop(cv,dt=>{if(tab!=='servo')return false;sph=(sph+dt)%7.8;sv=sAt(sph);U.setVal('sv',sv);draw()},false),sbtn=U.el('splay');
@@ -494,10 +509,18 @@ D['gap-check']=function(host,K){
   U.seg('tab',v=>{tab=v;const sh=(k,on)=>{(U.el(k)||host.querySelector(`[data-k="${k}"]`)).style.display=on?'':'none'};
     sh('c-rope',v==='rope');sh('r-rope',v==='rope');sh('c-servo',v==='servo');sh('r-servo',v==='servo');U.el('b-servo').style.display=v==='servo'?'flex':'none';
     if(v==='servo'&&!seen&&!K.reduce){seen=true;sph=0;sv=0;sbtn.textContent='Pause';sloop.play()}
-    if(v!=='servo'){sloop.pause();sbtn.textContent='Play'}draw()});
+    if(v!=='servo'){sloop.pause();sbtn.textContent='Play'}
+    U.el('b-rope').style.display=v==='rope'?'flex':'none';if(v==='rope'&&rrun)rloop.play();draw()});
   U.on('R',()=>{const R=U.val('R'),l=U.el('l');l.max=R-25;if(+l.value>R-25)l.value=R-25;draw()});
   U.on('sv',()=>{sloop.pause();sbtn.textContent='Play';sv=U.val('sv');draw()});
-  ['l','m','M','ms'].forEach(k=>U.on(k,draw));
+  ['m','M','ms'].forEach(k=>U.on(k,draw));
+  // run the load along the rope, end to end, like the motors do
+  let lPrev=U.val('l'),rrun=!K.reduce,rhold=0;const rbtn=U.el('rplay');
+  const rloop=K.loop(cv,dt=>{if(tab!=='rope')return false;const R=U.val('R'),lo=25,hi=R-25;let l=U.val('l');
+    if(rhold>0){rhold-=dt;return}if(ldir===0)ldir=1;l+=ldir*150*dt;if(l>=hi){l=hi;ldir=-1;rhold=.7}if(l<=lo){l=lo;ldir=1;rhold=.7}U.setVal('l',l);lPrev=l;draw()},rrun);
+  rbtn.textContent=rrun?'Pause':'Run the winch';
+  rbtn.addEventListener('click',()=>{rrun=!rloop.playing;if(rrun)rloop.play();else rloop.pause();rbtn.textContent=rrun?'Pause':'Run the winch'});
+  U.on('l',()=>{const l=U.val('l');ldir=l>lPrev?1:l<lPrev?-1:ldir;lPrev=l;rrun=false;rloop.pause();rbtn.textContent='Run the winch';draw()});
   K.redraw(draw);draw();
 };
 
