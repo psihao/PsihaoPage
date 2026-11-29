@@ -306,6 +306,8 @@ window.SITE = {
       demos: [
         { id: "coaster-loops", title: "Three loops, and one of yours",
           caption: "Ride each loop at its real size and watch the g-force the seat pushes on you. The circle jumps at the entry, the fitted clothoid ramps up, and the constant-aₙ loop keeps its centripetal part fixed at 2 g, so what you feel only changes as gravity turns around you. The green loop is yours: Shape sets how its curvature builds up from the entry to the top, as s^p, where 0 is a circle, 1 a clothoid like the Kanonen fit and 2 a sharper top. Set its height, width and speed over the top, and it rides the same way as the other three." },
+        { id: "coaster-chain", title: "The train as point masses",
+          caption: "The method from the report, drawn after my sketch. s is the distance along the track, measured from the top of the loop (s = 0) and positive in the direction of travel; the train's position is the s of its front, so its end is always 9.5 m behind. Cut the train into n point masses, Δs = 9.5/(n − 1) apart. Each one feels gravity's pull along the track, −g sin θ, where θ is the slope under it: the masses still climbing pull back (blue), the ones past the top pull forward (orange). The links keep the spacing fixed, so the train moves as one, with the average of those pulls as its acceleration. Drag n: with two masses the estimate is rough, and by about ten it sits on the continuous answer, the integral of Eq. 24, which works out to −g times the height difference between front and end, divided by 9.5 m. The train slows until its middle reaches the top (s = 4.75), then speeds up again: slowest for the middle seats, fastest for the front and back." },
         { id: "coaster-seat", title: "Where you sit",
           caption: "The Kanonen train as twenty point masses on the fitted loop, sharing one speed set by energy conservation and calibrated to the 1.3 s it takes to pass the top. Pick a seat to follow its g-force through the whole loop next to the front and back seats; tap the time chart to jump to a moment." }
       ],
@@ -344,13 +346,19 @@ window.SITE = {
           figs: [ { src: "media/coaster/fig-fitted.webp", caption: "Traced track (dashed) and the fitted clothoid loop (report, Figure 6)" } ] },
         { title: "A train is not a point",
           body: [
-            "We modelled the train as equally spaced point masses on the fitted track; because $a\\approx b$, equal steps in $t$ give nearly equal arc lengths. Gravity's pull along the track, averaged over the train, sets its tangential acceleration:",
-            { tex: "a_t=\\frac{g}{t_{\\text{front}}-t_{\\text{end}}}\\int_{t_{\\text{end}}}^{t_{\\text{front}}}\\sin\\frac{\\pi u^2}{2}\\,du" },
-            "The train is slowest when its middle crosses the top and fastest when the front or back does. With the curvature of the fitted curve at the top,",
+            "A 9.5 m train cannot be one point: while its front is already over the top, its end is still climbing. We cut it into a chain of point masses and let the chain stand in for the continuous train (Model 2 animates this):",
+            { ordered: true, list: [
+              "Measure position along the track. $s$ is the distance along the track from the top of the loop, positive in the direction of travel; the train's position is the $s$ of its front, so the end sits at $s-9.5$. The front reaches the top at $s=0$, the middle at $s=4.75$ and the end at $s=9.5$.",
+              "Cut the train into $n$ point masses of $M/n$, a fixed $\\Delta s=9.5/(n-1)$ apart. They sit on the data points of the fitted curve, whose parameter $t$ moves almost evenly along the track because $a\\approx b$: $ds\\approx\\frac{a+b}{2}\\,dt$. That is why the report labels the masses by $t$ ($t_{\\text{end}},\\dots,t_{\\text{front}}$).",
+              "Each mass feels gravity's pull along the track, set by the slope $\\theta$ under it: back for masses still climbing, forward for those past the top.",
+              "The links keep the spacing fixed, so the whole train shares one speed, and its acceleration is the average of the $n$ pulls. As $n$ grows, the average becomes an integral over the train."
+            ] },
+            { tex: ["a_i=-g\\sin\\theta_i\\approx -g\\sin\\frac{\\pi t_i^2}{2}", "a_t=\\frac1n\\sum_{i=1}^{n}a_i\\;\\xrightarrow{\\;n\\to\\infty\\;}\\;-\\frac{g}{t_{\\text{front}}-t_{\\text{end}}}\\int_{t_{\\text{end}}}^{t_{\\text{front}}}\\sin\\frac{\\pi u^2}{2}\\,du"] },
+            "Since $\\sin\\theta\\,ds=dy$, the integral is just the height difference across the train, $a_t=-g\\,(y_{\\text{front}}-y_{\\text{end}})/9.5$: the train slows while its front is higher than its end and speeds up once the end is higher. It is slowest when its middle crosses the top and fastest when the front or the end does. With the curvature of the fitted curve at the top,",
             { tex: ["\\kappa=\\frac{|x'y''-x''y'|}{\\left(x'^2+y'^2\\right)^{3/2}}=0.195\\ \\text{m}^{-1}", "a_n=v^2\\kappa", "G=\\frac{\\sqrt{a_n^2+a_t^2}}{g}"] }
           ],
           results: [ { v: "8.43 m/s", l: "front or back seat at the top" }, { v: "6.18 m/s", l: "middle seat at the top" }, { v: "1.56 g", l: "front and back seats" }, { v: "0.63 g", l: "middle seat" } ],
-          note: "This $G$ is the size of the train's acceleration and leaves out gravity. What the seat actually pushes with at the top is $(v^2\\kappa-g)/g$, which Model 2 shows: positive at the ends of the train, slightly negative in the middle. The models also use the exact curvature of the fitted curve at the top, $\\kappa=\\pi\\sqrt2\\,b/a^2=0.179\\ \\text{m}^{-1}$.",
+          note: "This $G$ is the size of the train's acceleration and leaves out gravity. What the seat actually pushes with at the top is $(v^2\\kappa-g)/g$, which Model 3 shows: positive at the ends of the train, slightly negative in the middle. The models also use the exact curvature of the fitted curve at the top, $\\kappa=\\pi\\sqrt2\\,b/a^2=0.179\\ \\text{m}^{-1}$.",
           figs: [ { src: "media/coaster/fig-sketch.webp", caption: "Sketch of the point-mass train going over the top" }, { src: "media/coaster/fig-acceleration.webp", caption: "Tangential acceleration against the train's position over the top (report, Figure 7)" } ] },
         { title: "Our design: hold the normal acceleration constant",
           body: [

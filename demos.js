@@ -857,6 +857,99 @@ line(C2.c,[[cx,R.y1],[cx,R.y0]],ink,1);dot(C2.c,cx,cy,5,acc,surf,2);
 };
 
 /* ---------------------------------------------------------------------
+   ROLLERCOASTER · the report's point-mass train (§4.6, Figure 7), drawn
+   after Sihao's sketch. s is distance along the track from the top of the
+   Kanonen fit, positive in the direction of travel; the train's position is
+   the s of its front, so the end is at s - 9.5. n masses M/n sit 9.5/(n-1)
+   apart; each feels gravity along the track, -g sin θ, and the rigid train
+   takes their average (Eq. 24). As n grows the sum becomes the integral,
+   which is simply -g (y_front - y_end) / 9.5. Speed from energy of the
+   continuous train, calibrated like the next model: 1.3 s for the train to
+   pass the top.
+   --------------------------------------------------------------------- */
+D['coaster-chain']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note">Kanonen fit · 9.5 m train · slowed 3×</span></div>
+    <canvas data-k="cv" class="cv-wide cv-chain" role="img" aria-label="The top of the Kanonen loop with the train as a chain of point masses, each with the pull of gravity along the track"></canvas>
+    <canvas data-k="ch" class="cv-chart" role="img" aria-label="The train's acceleration along the track against its position, from n point masses and from the continuous train, with its speed"></canvas>
+    <div class="legend"><span><i style="background:var(--accent)"></i>from n point masses</span><span><i style="background:var(--muted)"></i>continuous train (n → ∞)</span><span><i style="background:repeating-linear-gradient(90deg,var(--blue) 0 4px,transparent 4px 7px)"></i>speed, right axis</span></div>
+    <div class="controls">${slider('n','Point masses n',2,40,1,10)}${slider('sf','Train position: its front at s',-3,12.5,.01,-3)}</div>
+    <div class="btnrow" style="margin-top:10px"><button class="btn primary" type="button" data-k="pp">Pause</button></div>
+    ${readout([['ds','Spacing Δs'],['an','Train a_t, n masses'],['ac','Train a_t, continuous'],['v','Train speed']])}
+  </div>`;
+  const U=bind(host),cv=U.el('cv'),ch=U.el('ch'),pp=U.el('pp'),sS=U.el('sf');
+  const T=RC.get().kan,g=RC.g,ds=T.ds,L=9.5,S0=-3,S1=12.5,SLOW=1/3;
+  let iTop=0;for(let i=0;i<T.n;i++)if(T.y[i]>T.y[iTop])iTop=i;
+  const ix=s=>clamp(Math.round(s/ds)+iTop,0,T.n-1),Yh=s=>T.y[ix(s)],TH=s=>T.th[ix(s)];
+  const aOne=s=>-g*Math.sin(TH(s));
+  const aN=(sf,n)=>{let q=0;for(let i=0;i<n;i++)q+=aOne(sf-i*L/(n-1));return q/n};
+  const aC=sf=>-g*(Yh(sf)-Yh(sf-L))/L;
+  const ybar=sf=>{let q=0;for(let i=0;i<96;i++)q+=Yh(sf-i*L/95);return q/96};
+  function pass(E){let t=0,s=0;while(s<L){const v2=2*(E-g*ybar(s));if(v2<=0)return 1e9;s+=Math.sqrt(v2)*.002;t+=.002}return t}
+  let lo=g*ybar(L/2)+.01,hi=lo+2000;for(let i=0;i<50;i++){const m=(lo+hi)/2;pass(m)>1.3?lo=m:hi=m}const E=(lo+hi)/2;
+  const V=sf=>Math.sqrt(Math.max(0,2*(E-g*ybar(sf))));
+  const GR=[];for(let s=S0;s<=S1+1e-9;s+=.05)GR.push([s,aC(s),V(s)]);
+  // track geometry, mirrored so the train climbs on the left and runs right over the top, as in the sketch
+  const W=s=>{const i=ix(s);return[-T.x[i],T.y[i]]},dirW=s=>{const t=TH(s);return[-Math.cos(t),Math.sin(t)]},inW=s=>{const t=TH(s);return[Math.sin(t),Math.cos(t)]};
+  let sf=S0,hold=0;
+  function draw(){const n=U.val('n'),dS=L/(n-1),{c,w,h}=fit(cv),nar=w<560,ink=css('--ink'),mut=css('--muted'),ln=css('--line'),acc=css('--accent'),blue=css('--blue'),surf=css('--surface'),soft=css('--soft');
+    const SM=14;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(let s=-SM;s<=SM;s+=.25){const p=W(s);x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);y0=Math.min(y0,p[1]);y1=Math.max(y1,p[1])}
+    const sc=Math.min((nar?w-84:w*.4)/(x1-x0),(h-(nar?30:34))/(y1-y0+1.7)),ox=(nar?w/2:w*.47)-(x0+x1)/2*sc,oy=10+(y1+1.7)*sc,P=p=>[ox+p[0]*sc,oy-p[1]*sc];
+    const at=(s,off)=>{const p=W(s),q=inW(s);return P([p[0]+q[0]*off,p[1]+q[1]*off])};
+    // track and the s axis along it
+    const tr=[];for(let s=-SM;s<=SM+1e-9;s+=.1)tr.push(P(W(s)));line(c,tr,ink,4);
+    for(let s=-13;s<=13;s++){const a=at(s,0),b=at(s,s%5?-.35:-.6);line(c,[a,b],s%5?mut:ink,1)}
+    [-10,-5,0,5,10].forEach(s=>{const p=at(s,-1.25);txt(c,s?String(s):'s = 0',p[0],p[1]+4,{align:'center',size:10.5,color:s?mut:ink,weight:s?400:600})});
+    const pt=at(0,-2.3);txt(c,'top',pt[0],pt[1]+4,{align:'center',size:10.5,color:ink});
+    {const a=[];for(let s=-8;s<=-2.5;s+=.2)a.push(at(s,2.1));line(c,a,mut,1.2);const e=a[a.length-1],f=a[a.length-3];arrow(c,f[0],f[1],e[0],e[1],mut,1.2,7);
+      const m=at(-6.6,3.2);txt(c,nar?'s, travel':'s, direction of travel',m[0],m[1]+4,{align:'left',size:10.5,color:ink})}
+    const pm=at(-12.8,-1.3);txt(c,'s (m)',pm[0]-6,pm[1]+16,{align:'center',size:10})
+    // the masses, each with gravity's pull along the track
+    const k=clamp(dS*.9,.55,1.5)*sc/g,pts=[];for(let i=0;i<n;i++)pts.push(sf-i*dS);
+    line(c,pts.map(s=>at(s,.32)),mut,1.2);
+    pts.forEach((s,i)=>{const p=at(s,.32),d=dirW(s),a=aOne(s),q=[p[0]+d[0]*a*k,p[1]-d[1]*a*k];if(Math.abs(a)*k>3)arrow(c,p[0],p[1],q[0],q[1],a<0?blue:acc,1.6,6)});
+    pts.forEach((s,i)=>dot(c,...at(s,.32),Math.max(2.8,Math.min(6,40/n+2)),i===0||i===n-1?ink:surf,ink,1.4));
+    const pf=at(sf,1.1),pe=at(sf-L,1.1);txt(c,'front',pf[0],pf[1]+4,{align:'center',size:10.5,color:ink,weight:600});txt(c,'end',pe[0],pe[1]+4,{align:'center',size:10.5,color:ink,weight:600});
+    // the train's own acceleration: the average of the pulls, drawn at its middle
+    const an=aN(sf,n),ac=aC(sf),mid=sf-L/2,pm2=at(mid,2.6),dm=dirW(mid),kk=1.6*sc/g;
+    if(Math.abs(an)*kk>4)arrow(c,pm2[0],pm2[1],pm2[0]+dm[0]*an*kk,pm2[1]-dm[1]*an*kk,ink,2.6,9);
+    txt(c,`train a_t ${sgn(an,1)}`,pm2[0],pm2[1]+(nar?16:18),{align:'center',size:10.5,color:ink,weight:600});
+    // close-up of the end mass, as in the corner of the sketch
+    {const s=sf-L,th=TH(s),d=dirW(s),a=aOne(s),bw=nar?118:Math.min(210,w*.23),bh=nar?96:Math.min(170,h*.5),bx=nar?w/2-bw/2:12,by=nar?h-bh-6:Math.max(8,h*.08);
+      const pe2=at(s,.32);c.save();c.setLineDash([2,4]);line(c,[pe2,[bx+bw,by+bh/2]],mut,1);c.restore();
+      c.fillStyle=surf;c.fillRect(bx,by,bw,bh);c.strokeStyle=ln;c.lineWidth=1;c.strokeRect(bx+.5,by+.5,bw-1,bh-1);
+      txt(c,nar?'end mass':'end mass, close up',bx+8,by+15,{size:10.5,color:ink,weight:500});
+      const cx=bx+bw*.5,cy=by+bh*(nar?.6:.6),R=Math.min(bw,bh)*(nar?.36:.4),u=[d[0],-d[1]];line(c,[[cx-u[0]*R,cy-u[1]*R],[cx+u[0]*R,cy+u[1]*R]],ink,2);
+      const gl=R*.85;arrow(c,cx,cy,cx,cy+gl,mut,1.6,7);txt(c,'g',cx+5,cy+gl,{size:10.5});
+      const pr=-Math.sin(th)*gl,q=[cx+u[0]*pr,cy+u[1]*pr];if(Math.abs(pr)>3)arrow(c,cx,cy,q[0],q[1],a<0?blue:acc,2,7);
+      c.save();c.setLineDash([2,3]);line(c,[[cx,cy+gl],q],mut,1);c.restore();
+      const hz=u[0]>=0?1:-1,ang=Math.atan2(u[1]*hz,u[0]*hz);c.save();c.strokeStyle=mut;c.lineWidth=1;c.beginPath();c.arc(cx,cy,16,Math.min(0,ang),Math.max(0,ang));c.stroke();c.restore();
+      line(c,[[cx,cy],[cx+hz*24,cy]],mut,1,[2,2]);
+      dot(c,cx,cy,4,ink);
+      const deg=Math.abs(Math.atan2(Math.sin(th),Math.abs(Math.cos(th))))/Math.PI*180;
+      txt(c,`θ = ${fmt(deg,0)}°`,bx+bw-8,by+15,{align:'right',size:10,color:mut});
+      if(!nar)txt(c,`a = −g sin θ = ${sgn(a,1)} m/s²`,bx+8,by+31,{size:10.5,color:a<0?blue:css('--accent-ink'),weight:500})}
+    // the sum, written out
+    if(!nar){const rx=w*.695,ry=Math.max(24,h*.1),lh=18,o={size:10.5,color:ink};
+      txt(c,'mass i:  aᵢ = −g sin θᵢ',rx,ry,o);txt(c,`n = ${n}:  a_t = mean of aᵢ = ${sgn(an,2)}`,rx,ry+lh,{...o,color:css('--accent-ink'),weight:500});
+      txt(c,`n → ∞:  a_t = −g Δy / 9.5 = ${sgn(ac,2)}`,rx,ry+2*lh,o);txt(c,'Δy = y_front − y_end, in m/s²',rx,ry+3*lh,{size:10,color:mut});
+      txt(c,'blue arrows slow the train,',rx,ry+4.5*lh,{size:10,color:blue});txt(c,'orange ones speed it up',rx,ry+5.5*lh,{size:10,color:css('--accent-ink')})}
+    // chart: a_t against position, like Figure 7 but with its sign, and the speed
+    const C=fit(ch),yA=10,Q=plot(C.c,C.w,C.h,{x:[S0,S1],y:[-yA,yA],xt:[0,4.75,9.5],yt:[-10,-5,0,5,10],xf:v=>v===4.75?'4.75':String(v),yf:v=>String(v),xl:C.w<520?'front at s (m)':'train position: its front at s (m)',yl:'a_t (m/s²)',pad:[34,40,22,34]});
+    const VY=v=>Q.Y(-yA+2*yA*v/12);[0,4,8,12].forEach(v=>txt(C.c,String(v),Q.x1+6,VY(v)+4,{size:10,color:blue}));txt(C.c,'m/s',Q.x1+6,Q.y1-8,{size:10,color:blue});
+    const mk=[[0,C.w<520?'front':'front at top'],[4.75,'middle'],[9.5,C.w<520?'end':'end at top']];mk.forEach(([x,l])=>txt(C.c,l,Q.X(x),Q.y1+12,{align:'center',size:10,color:ink}));
+    const dn=[];for(let s=S0;s<=S1+1e-9;s+=.05)dn.push([Q.X(s),Q.Y(aN(s,n))]);
+    Q.clip(()=>{line(C.c,[[Q.x0,Q.Y(0)],[Q.x1,Q.Y(0)]],mut,1);line(C.c,GR.map(r=>[Q.X(r[0]),VY(r[2])]),blue,1.6,[5,4]);line(C.c,GR.map(r=>[Q.X(r[0]),Q.Y(r[1])]),mut,2.4);line(C.c,dn,acc,2)});
+    const xs=Q.X(sf);line(C.c,[[xs,Q.y1],[xs,Q.y0]],ink,1);dot(C.c,xs,Q.Y(ac),4,mut,surf,1.5);dot(C.c,xs,Q.Y(an),5,acc,surf,2);dot(C.c,xs,VY(V(sf)),3.5,blue,surf,1.5);
+    U.out('n',String(n));U.out('sf',`${sgn(sf,2)} m`);U.set('ds',`${fmt(dS,2)} m`);U.set('an',`${sgn(an,2)} m/s²`);U.set('ac',`${sgn(ac,2)} m/s²`);U.set('v',`${fmt(V(sf),2)} m/s`)}
+  const loop=K.loop(cv,dt=>{if(sf>=S1){hold+=dt;if(hold>1){hold=0;sf=S0}}else sf=Math.min(S1,sf+V(sf)*dt*SLOW);sS.value=sf;draw()});
+  const sync=()=>{pp.textContent=loop.playing?'Pause':'Play'};sync();
+  pp.addEventListener('click',()=>{loop.playing?loop.pause():loop.play();sync()});
+  U.on('sf',()=>{sf=U.val('sf');loop.pause();sync();draw()});U.on('n',draw);
+  if(K.reduce){sf=0;sS.value=0}K.redraw(draw);draw();
+};
+
+/* ---------------------------------------------------------------------
    SPACE ELEVATOR · ascent profile and passenger loads (paper §IV).
    Stage 1: jerk 7 m/s³ up to 100 m/s². Stage 2: 100 m/s² to 10 km.
    Stage 3: constant 1352.7 m/s until r_close, where V(r_close) + v²/2 = V(r_GEO)
