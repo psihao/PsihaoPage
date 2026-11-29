@@ -97,7 +97,9 @@ window.SITE = {
       advisorLabel: "Instructor", advisors: [{ name: "Youyi Bi", email: "" }],
       demos: [
         { id: "gap-cross", title: "Cross the gap",
-          caption: "Side view with the report's gap and masses (2.8 kg vehicle, 1.7 kg load); the geometry is simplified. The vehicle stays up only while its center of mass, the crosshair, stays between support points that are on a table. Play the four-phase plan, or drive it yourself: let the front frame overhang before winching the counterweight back and it tips." }
+          caption: "Drawn to the report's main dimensions (Figure 20): wheels L = 230 to 446 mm apart, legs that plant l0 = 84 mm inside the wheels, rope rods l4 = 120 mm outside them, a 2.8 kg vehicle and a 1.7 kg load. The vehicle stays up only while its center of mass, the crosshair, stays between the green supports on a table. A planted leg tilts it about 6°, which makes up for the sag of the hanging frame, so the far wheel lands level at full extension; the frame masses, the tilt and the sag are this model's estimates. The rope tension and worm-gear torque update as the load moves. Play the plan (about 12× faster than the real 300 s), or drive it yourself: extend before winching the load back, or lift a leg too early, and it tips." },
+        { id: "gap-check", title: "Check the design",
+          caption: "The report's two sizing checks with its numbers as defaults. Rope and winch: the load hangs where two rope segments meet, so their tensions follow from its weight and the angle θ between them; the peak, 33 N at θ ≈ 150.7°, sets the worm-gear torque (T × 14 mm on the 28 mm drum) and the shear on each support rod (2T cos 18.5° for the 37° wrap). Servo leg: the moment balance about the wheel gives the force on the leg, the linkage turns it into a rod force, and the 27 mm servo horn turns that into torque, against 32.7 kg·cm available." }
       ],
       structureIntro: "The report follows the usual design path: requirements, concepts, an embodiment in six systems, the checks that sized them, and the crossing itself.",
       structure: [
@@ -127,29 +129,51 @@ window.SITE = {
             "Most parts are 3D-printed PLA at 50% infill; the slider, support rods and servo arms are aluminium 6061."
           ],
           figs: [ { src: "media/gap-crossing/explode.webp", caption: "Exploded view" } ] },
-        { title: "Will the frame and the servo hold?",
+        { title: "Main dimensions",
           body: [
-            "With the center of mass placed mid-span, the end of the slide bar carries a shear force of 14 N and a bending moment of 3.08 N·m. SolidWorks FEA puts the peak stress in the aluminium slider at 50.65 MPa, far below its 310 MPa, but a few points on the PLA upper plate pass PLA's 42 MPa. The sag it predicts matched the real machine, which is why the inclination system is needed.",
-            "For the servo, the worst case is when the supporting force, the linkage angle and the lever arm all peak together. Balancing moments on the frame and resolving the force through the linkage:",
-            { tex: ["\\tfrac12Mg\\,l_3-mg\\,l_4-F_{\\text{link}}\\,l_5=0", "\\frac{F_{\\text{rod}}}{\\sin127^\\circ}=\\frac{F_{\\text{link}}}{\\sin117^\\circ}", "T_{\\max}=F_{\\text{rod}}\\times27\\ \\text{mm}\\times\\sin84.5^\\circ"] },
-            "with $M=2.8$ kg, $m=1.7$ kg, $l_3=223$ mm, $l_4=120$ mm and $l_5=58.5$ mm."
+            "Every check starts from the fully extended machine at the widest gap it can cross. Measured on the CAD model (Figure 20):",
+            { list: [
+              "$M = 2.8$ kg for the vehicle and $m = 1.7$ kg for the load.",
+              "$L = 446$ mm between the wheels at full extension and $l_0 = 84$ mm from a wheel to its planted leg, so the widest gap is $L - l_0 = 362$ mm.",
+              "$l_3 = 223$ mm from mid-span to a wheel, $l_4 = 120$ mm from a wheel out to its rope rod, and $l_5 = 58.5$ mm from a wheel to the leg force in the servo check.",
+              "$l_1 = 146$ mm, $l_2 = 187$ mm and $d_1 = d_2 = 110$ mm, as marked in the figure."
+            ] },
+            "The first model above is drawn to these numbers, and the second one reruns the checks below."
           ],
-          results: [ { v: "4.46 kg·cm", l: "servo torque needed, against 32.7 kg·cm available" }, { v: "50.65 MPa", l: "peak stress in the aluminium slider" } ],
+          results: [ { v: "362 mm", l: "widest gap, L − l0" }, { v: "446 mm", l: "wheel to wheel, fully extended" }, { v: "683 mm", l: "between the rope rods, D" } ],
+          figs: [ { src: "media/gap-crossing/fig-dimensions.webp", caption: "Main dimensions (report Figure 20)" } ] },
+        { title: "Will the frame hold?",
+          body: [
+            "With the center of mass placed mid-span, the hanging half of the machine loads the end of the slide bar with a shear force of 14 N (about $\\tfrac12Mg$) and a bending moment of 3.08 N·m. SolidWorks FEA under those loads puts the peak stress in the aluminium slider at 50.65 MPa, far below its 310 MPa, but a few points on the PLA upper plate pass the 42 MPa that PLA at 50% infill can take; most of the plate stays under 40 MPa.",
+            "The bending the analysis predicts showed up on the real machine. That sag is why the inclination system exists: a planted leg tilts the frame up by a few degrees so the far wheel still meets the far table."
+          ],
+          results: [ { v: "14 N", l: "shear at the slide-bar end" }, { v: "3.08 N·m", l: "bending moment there" }, { v: "50.65 MPa", l: "peak in the aluminium slider, of 310" }, { v: "> 42 MPa", l: "hot spots on the PLA upper plate" } ],
           note: "The analysis recommends a thicker or reshaped upper plate to spread the stress.",
-          figs: [ { src: "media/gap-crossing/fea.webp", caption: "Stress in the frame with the far side cantilevered (SolidWorks Simulation)" } ] },
+          figs: [ { src: "media/gap-crossing/fea.webp", caption: "Stress with the far side cantilevered (SolidWorks Simulation, Figure 21)" }, { src: "media/gap-crossing/fig-sag.webp", caption: "The same bending on the real machine (Figure 22)" } ] },
+        { title: "Can the servo hold the leg down?",
+          body: [
+            "The servo is worst off when the force on the leg, the linkage angle and the lever arm on the servo all peak at once (Figure 23). Moments about the wheel give the force on the leg. At the joint where the 34 mm link, the 107 mm rod and the leg meet, the three forces balance (Lami's theorem), which gives the rod force. The 27 mm servo horn turns that into torque:",
+            { tex: ["\\tfrac12Mg\\,l_3-mg\\,l_4-F_{\\text{link}}\\,l_5=0", "\\frac{F_{\\text{rod}}}{\\sin127^\\circ}=\\frac{F_{\\text{link}}}{\\sin117^\\circ}", "T_{\\max}=F_{\\text{rod}}\\times27\\ \\text{mm}\\times\\sin84.5^\\circ"] },
+            "With the values above, $\\tfrac12Mg\\,l_3 = 3.06$ N·m and $mg\\,l_4 = 2.00$ N·m, so $F_{\\text{link}} = 1.06 / 0.0585 = 18.1$ N, $F_{\\text{rod}} = 16.3$ N and $T_{\\max} = 0.437$ N·m."
+          ],
+          results: [ { v: "4.46 kg·cm", l: "servo torque needed, against 32.7 kg·cm available" }, { v: "7.3×", l: "margin on the TD8135 servo" } ],
+          figs: [ { src: "media/gap-crossing/fig-servo.webp", caption: "The linkage in the servo's worst case (Figure 23)" } ] },
         { title: "Moving the counterweight",
           body: [
-            "The two worm-gear motors turn at the same speed in opposite directions, so the rope length between the support rods stays constant ($D=683$ mm, $R=706$ mm). Video of the test showed the largest tension when the two rope segments were 150.6° apart, and a MATLAB analysis of that geometry gives the peak tension. The drum torque follows directly:",
-            { tex: "T_{\\text{motor}}=T_{\\text{rope}}\\times\\frac{d_{\\text{drum}}}{2}=33\\ \\text{N}\\times14\\ \\text{mm}" },
+            "The two worm-gear motors turn at the same speed in opposite directions, so the rope length between the support rods stays constant ($D=683$ mm, $R=706$ mm). The load sits where the two segments meet, and its weight sets both tensions. At mid-span each segment is $R/2 = 353$ mm, so the load hangs $\\sqrt{353^2-341.5^2} = 89$ mm below the rods, each segment is 14.7° off horizontal and $\\theta = 150.7^\\circ$:",
+            { tex: "T=\\frac{mg}{2\\sin14.7^\\circ}=\\frac{16.7\\ \\text{N}}{0.506}\\approx33\\ \\text{N}" },
+            "The MATLAB sweep along the whole run peaks at 33 N, just off mid-span, at the 150.6° the test video showed. That tension sets the drum torque, and the shear on each support rod, where the rope turns through 37°:",
+            { tex: ["T_{\\text{motor}}=33\\ \\text{N}\\times14\\ \\text{mm}\\approx4.7\\ \\text{kg}\\cdot\\text{cm}", "V_{\\text{rod}}=2\\times33\\ \\text{N}\\times\\cos18.5^\\circ=62.6\\ \\text{N}"] },
             "An Arduino Mega takes commands over an HC-05 Bluetooth link. It drives the N20 motors and the actuator through L298N drivers and the worm-gear motors through TB6600 drivers, all from one 12 V battery with two 5 V converters."
           ],
-          results: [ { v: "33 N", l: "peak rope tension, against 2,332 N allowed" }, { v: "62.6 N", l: "shear on each support rod" }, { v: "4.72 kg·cm", l: "worm-gear torque, against 11 kg·cm available" } ] },
+          results: [ { v: "33 N", l: "peak rope tension, against 2,332 N allowed" }, { v: "62.6 N", l: "shear on each support rod" }, { v: "4.72 kg·cm", l: "worm-gear torque, against 11 kg·cm available" } ],
+          figs: [ { src: "media/gap-crossing/fig-rope.webp", caption: "Rope tension along the run (Figure 26)" }, { src: "media/gap-crossing/fig-drum.webp", caption: "Support rod and 28 mm drum (Figure 25)" }, { src: "media/gap-crossing/fig-angle.webp", caption: "The 150.6° angle in the test (Figure 27)" } ] },
         { title: "Crossing in four phases",
           body: [
             { list: [
-              "Load moved back, left leg down, right frame extended over the gap.",
+              "Load winched back, rear leg down, front frame extended over the gap.",
               "Both frames landed, counterweight winched across.",
-              "Right leg down, left frame retracted across.",
+              "Front leg down, rear frame retracted across.",
               "Across, legs up, driving on."
             ] },
             "On test day it crossed 35 cm with the 1.7 kg load in under 300 s. That is slow but steady, which was the point: we chose stability over speed. The parts cost ¥995 in total."

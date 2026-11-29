@@ -90,141 +90,368 @@ function evolve(E,psi0,t){const n=E.vals.length,re=new Array(n).fill(0),im=new A
     const ph=-E.vals[k]*t,c=Math.cos(ph),s=Math.sin(ph),ar=cr*c-ci*s,ai=cr*s+ci*c;
     for(let i=0;i<n;i++){re[i]+=E.vecs[i][k]*ar;im[i]+=E.vecs[i][k]*ai}}
   return[re,im]}
-
 /* ---------------------------------------------------------------------
-   GAP-CROSSING VEHICLE · statics of the four-phase crossing (report §3).
-   Side view in millimetres; the near table ends at x = 0, the far one
-   starts at x = 350. Two 1.4 kg frames (wheel at the outer end, servo leg
-   at the inner end) ride on a rail that extends from 230 to 500 mm; the
-   1.7 kg counterweight runs along the rail, past either frame. The vehicle
-   is stable while its center of mass lies between support points that
-   are on a table. Geometry simplified from the real vehicle.
+   GAP-CROSSING VEHICLE · side view drawn to the report's main dimensions
+   (Figure 20) and checked with its numbers.
+   From the report: wheel spacing L = 230 to 446 mm, legs that plant
+   l0 = 84 mm inside the wheels (so the widest gap is L - l0 = 362 mm),
+   rope rods l4 = 120 mm outside the wheels, a rope 23 mm longer than the
+   distance D between the rods (D = 683, R = 706 mm measured), a 2.8 kg
+   vehicle and a 1.7 kg load, drums 28 mm across.
+   This model's own estimates: each frame is 1.4 kg with its center of
+   mass 20 mm outside its wheel and 150 mm up; a planted leg tilts the
+   vehicle 6 degrees about that frame's wheel; a hanging frame sags
+   46.6 mm x (L / 446)^3, so that at full extension the tilt makes up the
+   sag and the wheel lands level, as the inclination system intends.
+   Coordinates: mm, the near table ends at x = 0 and the far one starts
+   at x = 350, y up from the tabletops. Each frame is drawn in its own
+   coordinates: x inward from its wheel center, y up.
    --------------------------------------------------------------------- */
 D['gap-cross']=function(host,K){
   host.innerHTML=`<div class="demo">
-    <div class="demo-top"><span class="label live">Live model</span><span class="note" data-k="phase">Side view · mm</span></div>
-    <canvas data-k="cv" class="cv-wide" role="img" aria-label="Side view of the vehicle at a 350 mm gap between two tables"></canvas>
+    <div class="demo-top"><span class="label live">Live model</span><span class="note" data-k="phase">Side view · report dimensions</span></div>
+    <canvas data-k="cv" class="cv-wide cv-gap" role="img" aria-label="Side view of the gap-crossing vehicle between two tables 350 mm apart"></canvas>
     <div class="status" data-k="status" role="status"></div>
-    <div class="btnrow"><button class="btn primary" type="button" data-k="play">Play the plan</button><button class="btn" type="button" data-k="reset">Reset</button><span class="note">Or hold the buttons below to drive it yourself.</span></div>
+    <div class="btnrow"><button class="btn primary" type="button" data-k="play">Play the plan</button><button class="btn" type="button" data-k="reset">Reset</button><button class="btn" type="button" data-k="dims" aria-pressed="false">Dimensions</button><span class="note">Or hold the buttons below to drive it yourself.</span></div>
     <div class="controls">
       <div class="ctl"><span class="ctl-l"><span>Drive</span></span><div class="btnrow"><button class="btn" type="button" data-hold="x" data-dir="-1" aria-label="Drive back">◀ Back</button><button class="btn" type="button" data-hold="x" data-dir="1" aria-label="Drive forward">Forward ▶</button></div></div>
-      <div class="ctl"><span class="ctl-l"><span>Rail</span></span><div class="btnrow"><button class="btn" type="button" data-hold="D" data-dir="-1">Retract</button><button class="btn" type="button" data-hold="D" data-dir="1">Extend</button></div></div>
-      <div class="ctl"><span class="ctl-l"><span>Counterweight</span></span><div class="btnrow"><button class="btn" type="button" data-hold="q" data-dir="-1">◀ Back</button><button class="btn" type="button" data-hold="q" data-dir="1">Front ▶</button></div></div>
-      <div class="ctl"><span class="ctl-l"><span>Servo legs</span></span><div class="btnrow"><button class="btn" type="button" data-leg="0" aria-pressed="false">Left leg</button><button class="btn" type="button" data-leg="1" aria-pressed="false">Right leg</button></div></div>
+      <div class="ctl"><span class="ctl-l"><span>Linear actuator</span></span><div class="btnrow"><button class="btn" type="button" data-hold="S" data-dir="-1">Retract</button><button class="btn" type="button" data-hold="S" data-dir="1">Extend</button></div></div>
+      <div class="ctl"><span class="ctl-l"><span>Load on the rope</span></span><div class="btnrow"><button class="btn" type="button" data-hold="q" data-dir="-1">◀ Rear</button><button class="btn" type="button" data-hold="q" data-dir="1">Front ▶</button></div></div>
+      <div class="ctl"><span class="ctl-l"><span>Servo legs</span></span><div class="btnrow"><button class="btn" type="button" data-leg="0" aria-pressed="false">Rear leg</button><button class="btn" type="button" data-leg="1" aria-pressed="false">Front leg</button></div></div>
     </div>
-    ${readout([['com','Center of mass'],['margin','Stability margin'],['sup','Supports on a table'],['rail','Frame spacing']])}
+    ${readout([['margin','Stability margin'],['L','Wheel spacing L'],['tilt','Tilt'],['T','Rope tension'],['th','Rope angle θ'],['tq','Worm-gear torque']])}
   </div>`;
-  const U=bind(host),cv=U.el('cv'),stEl=U.el('status'),phEl=U.el('phase'),playB=U.el('play');
-  const GAP=350,HB=60,DMIN=230,DMAX=500,MF=1.4,ML=1.7,MT=MF*2+ML,LOFF=180;
-  const RATE={x:150,D:120,q:.35};
+  const U=bind(host),cv=U.el('cv'),stEl=U.el('status'),phEl=U.el('phase'),playB=U.el('play'),dimB=U.el('dims');
+  const GAP=350,SMIN=230,SMAX=446,ROD=120,SLACK=23,RMIN=25,MF=1.4,ML=1.7,MT=2*MF+ML,G=9.81,XMIN=-300,XMAX=440;
+  const DEG=Math.PI/180,LEG={px:87.7,py:37,len:40.78,r:5,up:-60*DEG,down:-6*DEG}; // folds back under the plate; stops just before the deepest point, so the tilt only grows as it lowers
+  const RATE={x:120,S:100,q:.4},LEGRATE=1.5;
+  let sag;
+  const onT=x=>x<=0||x>=GAP;
+  const NAME=['rear','front'];
+  // leg linkage: bearing center (bx, by) and how far its bottom reaches below the wheel's contact line
+  function leg(u){const a=lerp(LEG.up,LEG.down,u),bx=LEG.px+LEG.len*Math.sin(a),by=LEG.py-LEG.len*Math.cos(a);return{a,bx,by,depth:LEG.r-by}}
+  // the sag at full extension equals the lift from a planted leg, so the far wheel lands level at L = 446 mm
+  {const g=leg(1),k=SMAX*Math.sin(Math.atan2(g.depth,g.bx));sag=S=>k*Math.pow(S/SMAX,3)}
+  /* Statics. A planted leg tilts the vehicle about its own frame's wheel and lets the other frame hang;
+     if the center of mass is beyond the leg and the other wheel is on a table, the vehicle tips up
+     about that wheel instead and stands on it and the leg. */
+  function solve(st){st=st||s;const S=st.S,xr=st.xr,L0=leg(st.u[0]),L1=leg(st.u[1]),rw=xr,fw=xr+S,rOn=onT(rw),fOn=onT(fw);
+    const pr=L0.depth>0&&rOn&&onT(rw+L0.bx),pf=L1.depth>0&&fOn&&onT(fw-L1.bx),x={S,xr,q:st.q,L0,L1,rOn,fOn,pr,pf};
+    if(pr&&pf)return pose(x,0,0,'both');
+    if(!pr&&!pf)return pose(x,rOn?0:fOn?1:0,0,'hang');
+    const i=pr?0:1,Lg=i?L1:L0,own=pose(x,i,Math.atan2(Lg.depth,Lg.bx),'hang');
+    if(own.ok||!(i?rOn:fOn))return own;
+    const other=pose(x,1-i,Math.atan2(Lg.depth,S-Lg.bx),'rigid');
+    return other.ok?other:own}
+  /* One pose: rotation al about the base frame's wheel. 'hang': the other frame sags unless its wheel
+     rests on a table; 'rigid': the other frame stands on its leg; 'both': both legs are down. */
+  function pose(x,base,al,mode){const {S,xr,q,L0,L1,rOn,fOn,pr,pf}=x,rw=xr,fw=xr+S,both=pr&&pf;
+    const oth=1-base,othOn=oth?fOn:rOn,lift=S*Math.sin(al),dS=sag(S);
+    let dEff=0,othSup=false;
+    if(mode==='hang'){dEff=dS;if(othOn&&lift-dS<=.5){dEff=lift;othSup=true}}
+    else if(mode==='both')othSup=othOn;
+    const be=base?-al:al,cs=Math.cos(be),sn=Math.sin(be),Pv=[base?S:0,0],Pw=[base?fw:rw,0];
+    const fr=(i,x,y)=>[i?S-x:x,y-(i===oth?dEff:0)];
+    const W=p=>{const dx=p[0]-Pv[0],dy=p[1]-Pv[1];return[Pw[0]+cs*dx-sn*dy,Pw[1]+sn*dx+cs*dy]};
+    // rope between the rods: |P - r1| = rr, |P - r2| = R - rr, the lower point
+    const r1=fr(0,-ROD,191),r2=fr(1,-ROD,191),Dd=Math.hypot(r2[0]-r1[0],r2[1]-r1[1]),R=S+2*ROD+SLACK,rr=lerp(RMIN,R-RMIN,q);
+    const ex=(r2[0]-r1[0])/Dd,ey=(r2[1]-r1[1])/Dd,a=(rr*rr-(R-rr)*(R-rr)+Dd*Dd)/(2*Dd),hh=Math.sqrt(Math.max(0,rr*rr-a*a));
+    const P=[r1[0]+a*ex+hh*ey,r1[1]+a*ey-hh*ex];
+    const u1=[(r1[0]-P[0])/rr,(r1[1]-P[1])/rr],u2=[(r2[0]-P[0])/(R-rr),(r2[1]-P[1])/(R-rr)];
+    const bx=ML*G*sn,by=ML*G*cs,det=u1[0]*u2[1]-u2[0]*u1[1];
+    const T1=(bx*u2[1]-u2[0]*by)/det,T2=(u1[0]*by-bx*u1[1])/det,th=Math.acos(clamp(u1[0]*u2[0]+u1[1]*u2[1],-1,1))/DEG;
+    // center of mass in the world
+    const Pl=W(P),cR=W(fr(0,-20,150)),cF=W(fr(1,-20,150));
+    const cx=(MF*cR[0]+MF*cF[0]+ML*Pl[0])/MT,cy=(MF*cR[1]+MF*cF[1]+ML*(Pl[1]-37))/MT;
+    const sup=[];
+    if(base?fOn:rOn)sup.push([Pw[0],NAME[base]+' wheel']);
+    if(pr)sup.push([W(fr(0,L0.bx,-L0.depth))[0],'rear leg']);
+    if(pf)sup.push([W(fr(1,L1.bx,-L1.depth))[0],'front leg']);
+    if(othSup)sup.push([W(fr(oth,0,0))[0],NAME[oth]+' wheel']);
+    let ok=false,m=-1,piv=null,dir=0,edge='';
+    if(sup.length){const xs=sup.map(p=>p[0]),lo=Math.min(...xs),hi=Math.max(...xs);
+      if(sup.length>1&&cx>=lo-.3&&cx<=hi+.3){ok=true;m=Math.min(cx-lo,hi-cx)}
+      else if(cx>=(lo+hi)/2){piv=hi;dir=1;m=hi-cx;edge=sup.find(p=>p[0]===hi)[1]}
+      else{piv=lo;dir=-1;m=cx-lo;edge=sup.find(p=>p[0]===lo)[1]}}
+    return{S,xr,base,oth,al,be,dEff,fr,W,L:[L0,L1],pr,pf,both,sup,cx,cy,ok,m,piv,dir,edge,P,Pl,r1,r2,R,Dd,T1,T2,th}}
+  const wheelAt=(k,i)=>k.W(k.fr(i,0,0));
   const PLAN=[
-    ['Phase 1 · drive up to the gap',{x:-300}],
-    ['Phase 1 · winch the counterweight back',{q:0}],
-    ['Phase 1 · plant the left leg',{l0:1}],
-    ['Phase 1 · creep to the edge on the leg',{x:-70}],
-    ['Phase 1 · extend the right frame across',{D:DMAX}],
-    ['Phase 2 · winch the counterweight across',{q:1}],
-    ['Phase 3 · plant the right leg',{l1:1}],
-    ['Phase 3 · lift the left leg',{l0:0}],
-    ['Phase 3 · pull the left frame across',{D:DMIN}],
-    ['Phase 3 · drive until both frames are across',{x:420}],
-    ['Phase 4 · lift the leg, center the load',{l1:0,q:.5}],
-    ['Phase 4 · drive on',{x:560}]];
-  let s,held=null,msg='';
-  function init(){s={xL:-400,D:DMIN,q:.5,leg:[0,0],legT:[0,0],tip:null,step:-1,paused:false,wait:0,done:false};held=null;msg='';syncLegs();playB.textContent='Play the plan'}
-  const xR=()=>s.xL+s.D,loadX=()=>lerp(s.xL-LOFF,xR()+LOFF,s.q),com=()=>(MF*s.xL+MF*xR()+ML*loadX())/MT;
-  const onTable=x=>x<=0||x>=GAP;
-  function supports(){const a=[],xl=s.xL,xr=xR();
-    if(onTable(xl-HB))a.push(xl-HB);if(s.leg[0]>.98&&onTable(xl+HB))a.push(xl+HB);
-    if(onTable(xr+HB))a.push(xr+HB);if(s.leg[1]>.98&&onTable(xr-HB))a.push(xr-HB);return a}
-  function check(){const S=supports(),c=com();if(!S.length)return{ok:false,S,c,piv:c,dir:1,m:-1};
-    const lo=Math.min(...S),hi=Math.max(...S);
-    if(c<lo-.5)return{ok:false,S,c,piv:lo,dir:-1,m:c-lo};if(c>hi+.5)return{ok:false,S,c,piv:hi,dir:1,m:hi-c};return{ok:true,S,c,m:Math.min(c-lo,hi-c)}}
-  function syncLegs(){host.querySelectorAll('[data-leg]').forEach(b=>b.setAttribute('aria-pressed',String(!!s.legT[+b.dataset.leg])))}
-  // actuators
-  function moveX(d){s.xL=clamp(s.xL+d,-480,640)}
-  function moveD(d){const nd=clamp(s.D+d,DMIN,DMAX),dd=nd-s.D;if(!dd)return;
-    const aL=s.legT[0]&&s.leg[0]>.5,aR=s.legT[1]&&s.leg[1]>.5;
-    if(aL&&aR){msg='Both legs are down, so neither frame can slide.';return}
-    if(aR)s.xL-=dd;s.D=nd}
-  function moveQ(d){s.q=clamp(s.q+d,0,1)}
-  const MOVE={x:moveX,D:moveD,q:moveQ};
-  function towards(cur,tgt,r){return Math.abs(tgt-cur)<=r?tgt-cur:Math.sign(tgt-cur)*r}
+    ['Phase 1 · drive up to the gap',{x:-245}],
+    ['Phase 1 · winch the load back onto the rear frame',{q:0}],
+    ['Phase 1 · lower the rear leg: three-point support, nose up about 6°',{l0:1}],
+    ['Phase 1 · creep to the edge on the rear wheels and the leg',{x:-87.5}],
+    ['Phase 1 · extend to L = 446 mm: the front frame sags onto the far table',{S:SMAX}],
+    ['Phase 2 · raise the rear leg: the vehicle bridges the gap',{l0:0}],
+    ['Phase 2 · winch the load across: the rope peaks near 33 N mid-way',{q:1}],
+    ['Phase 2 · drive until the front leg is over the far table',{x:-6}],
+    ['Phase 3 · lower the front leg: tail up about 6°',{l1:1}],
+    ['Phase 3 · retract: the rear frame swings across',{S:SMIN}],
+    ['Phase 3 · drive until the rear wheel is over the far table',{x:365}],
+    ['Phase 4 · raise the front leg: the rear wheel lands',{l1:0}],
+    ['Phase 4 · center the load and drive on',{q:.5,x:420}]];
+  let s,held=null,msg='',dims=false;
+  const camT=()=>{const w=cv.getBoundingClientRect().width,Wv=w<560?840:1260;return clamp(s.xr+s.S/2,-440+Wv/2,820-Wv/2)};
+  function init(){s={xr:-280,S:SMIN,q:.5,u:[0,0],uT:[0,0],tip:null,step:-1,paused:false,wait:0,cam:0};s.cam=camT();held=null;msg='';syncLegs();playB.textContent='Play the plan'}
+  function syncLegs(){host.querySelectorAll('[data-leg]').forEach(b=>b.setAttribute('aria-pressed',String(!!s.uT[+b.dataset.leg])))}
+  // a move is refused if it would push a wheel that hangs below the tabletop through the side of a table
+  function tryMove(f){const k0=solve(),n=Object.assign({},s,{u:s.u.slice()});f(n);const k1=solve(n);
+    for(const i of [0,1]){const a=wheelAt(k0,i),b=wheelAt(k1,i);
+      if(b[1]<-.5&&((a[0]<GAP&&b[0]>=GAP)||(a[0]>0&&b[0]<=0))){msg=`Blocked: the ${NAME[i]} wheel hangs below the tabletop and hits the side of the ${b[0]>=GAP?'far':'near'} table.`;return false}}
+    s.xr=n.xr;s.S=n.S;s.q=n.q;return true}
+  function moveX(d){const k=solve();if(!(k.base?onT(k.xr+k.S):onT(k.xr))){msg='No wheel is on a table, so it cannot drive.';return false}
+    return tryMove(n=>{n.xr=clamp(n.xr+d,XMIN,XMAX)})}
+  function moveS(d){const k=solve();if(k.both){msg='Both legs are down, so neither frame can slide.';return false}
+    const ns=clamp(s.S+d,SMIN,SMAX),dd=ns-s.S;if(!dd)return true;
+    const rear=dd>0?k.pf:!k.pr;           // extending moves the front frame unless its leg is planted; retracting moves the rear frame unless its leg is planted
+    return tryMove(n=>{n.S=ns;if(rear)n.xr-=dd})}
+  function moveQ(d){s.q=clamp(s.q+d,0,1);return true}
+  const MOVE={x:moveX,S:moveS,q:moveQ},KEY={x:'xr',S:'S',q:'q'};
+  const towards=(cur,tgt,r)=>Math.abs(tgt-cur)<=r?tgt-cur:Math.sign(tgt-cur)*r;
+  function stopPlan(){s.step=-1;s.paused=false;playB.textContent='Play the plan'}
   function step(dt){
-    if(s.tip){const t=s.tip;t.w+=7*dt;t.a=Math.min(.62,t.a+t.w*dt);draw();if(t.a>=.62){t.done=true;status();return false}return}
-    for(let i=0;i<2;i++)s.leg[i]+=towards(s.leg[i],s.legT[i],2.2*dt);
+    if(s.tip){const t=s.tip;t.w+=6*dt;t.a=Math.min(1.15,t.a+t.w*dt);draw(t.k);if(t.a>=1.15){t.done=true;status(t.k);return false}return}
+    for(let i=0;i<2;i++)s.u[i]+=towards(s.u[i],s.uT[i],LEGRATE*dt);
     if(held){msg='';MOVE[held.k](held.dir*RATE[held.k]*dt)}
-    if(s.step>=0&&!s.paused&&!s.done){const g=PLAN[s.step][1];let busy=false;
-      for(const k of ['x','D','q']){const key=k==='x'?'xL':k;if(g[k]!==undefined&&Math.abs(s[key]-g[k])>1e-6){busy=true;MOVE[k](towards(s[key],g[k],RATE[k]*dt))}}
-      ['l0','l1'].forEach((k,i)=>{if(g[k]!==undefined){if(s.legT[i]!==g[k]){s.legT[i]=g[k];syncLegs()}if(Math.abs(s.leg[i]-g[k])>1e-6)busy=true}});
-      if(!busy){s.wait+=dt;if(s.wait>.45){s.wait=0;s.step++;if(s.step>=PLAN.length){s.done=true;s.step=-1;playB.textContent='Play the plan';msg='Across. All four phases done.'}}}}
-    const st=check();
-    if(!st.ok){s.tip={piv:st.piv,dir:st.dir,a:0,w:.4,why:st};s.step=-1;held=null;playB.textContent='Play the plan'}
-    draw();status(st);
-    const idle=!held&&(s.step<0||s.paused)&&Math.abs(s.leg[0]-s.legT[0])<1e-6&&Math.abs(s.leg[1]-s.legT[1])<1e-6&&!s.tip;
-    if(idle)return false}
-  const L=K.loop(cv,step,false);
-  const run=()=>{if(!L.playing)L.play()};
-  function status(st){st=st||check();
-    if(s.tip){const fwd=s.tip.dir>0;stEl.className='status bad';
-      stEl.textContent=s.tip.done?`Tipped ${fwd?'forward':'backward'} into the gap: the center of mass passed the ${fwd?'front':'rear'}most support on a table. Reset to try again.`:'Tipping…';
-      phEl.textContent='Tipped';return}
-    stEl.className='status'+(msg&&msg.startsWith('Both')?' bad':'');
-    stEl.textContent=msg||(s.step>=0?PLAN[s.step][0]:`Stable: the center of mass is ${Math.round(st.m)} mm inside the supports.`);
-    phEl.textContent=s.step>=0?`Step ${s.step+1} of ${PLAN.length}${s.paused?' · paused':''}`:'Side view · mm';
-    U.set('com',`${Math.round(st.c)} mm`);U.set('margin',st.ok?`${Math.round(st.m)} mm`:'tipping');U.set('sup',String(st.S.length));U.set('rail',`${Math.round(s.D)} mm`)}
-  // drawing
-  function draw(){const {c,w,h}=fit(cv);const ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),acc=css('--accent'),good=css('--good'),warn=css('--warn'),surf=css('--surface');
-    const X0=-560,X1=960,Y0=-200,Y1=330,sc=Math.min(w/(X1-X0),h/(Y1-Y0)),ox=(w-(X1-X0)*sc)/2-X0*sc,oy=h-(h-(Y1-Y0)*sc)/2+Y0*sc;
-    const P=(x,y)=>[ox+x*sc,oy-y*sc];
-    // tables and gap
-    const [l0,t0]=P(X0-200,0),[g0]=P(0,0),[g1]=P(GAP,0),[r1]=P(X1+200,0),th=26*sc;
-    c.fillStyle=soft;c.fillRect(l0,t0,g0-l0,th);c.fillRect(g1,t0,r1-g1,th);
-    c.strokeStyle=ink;c.lineWidth=1.5;c.beginPath();c.moveTo(l0,t0);c.lineTo(g0,t0);c.lineTo(g0,t0+th+40*sc);c.moveTo(g1,t0+th+40*sc);c.lineTo(g1,t0);c.lineTo(r1,t0);c.stroke();
-    c.save();c.setLineDash([3,4]);c.strokeStyle=ln;c.beginPath();c.moveTo(g0,t0+th+40*sc);c.lineTo(g0,h);c.moveTo(g1,t0+th+40*sc);c.lineTo(g1,h);c.stroke();c.restore();
-    const dy=P(0,-120)[1];arrow(c,(g0+g1)/2,dy,g0+2,dy,mut,1,6);arrow(c,(g0+g1)/2,dy,g1-2,dy,mut,1,6);txt(c,'350 mm gap',(g0+g1)/2,dy-6,{align:'center'});
-    // support span on the tables (before tipping)
-    const st=check();
-    if(!s.tip&&st.S.length){const lo=Math.min(...st.S),hi=Math.max(...st.S);c.save();c.globalAlpha=.55;c.strokeStyle=good;c.lineWidth=4;c.beginPath();c.moveTo(P(lo,0)[0],t0-2);c.lineTo(P(hi,0)[0],t0-2);c.stroke();c.restore()}
-    // vehicle (rotated about the pivot when tipping)
+    if(s.step>=0&&!s.paused){const g=PLAN[s.step][1];let busy=false;
+      for(const k of ['x','S','q'])if(g[k]!==undefined&&Math.abs(s[KEY[k]]-g[k])>1e-6){busy=true;if(!MOVE[k](towards(s[KEY[k]],g[k],RATE[k]*dt))){stopPlan();break}}
+      if(s.step>=0)['l0','l1'].forEach((k,i)=>{if(g[k]!==undefined){if(s.uT[i]!==g[k]){s.uT[i]=g[k];syncLegs()}if(Math.abs(s.u[i]-g[k])>1e-6)busy=true}});
+      if(s.step>=0&&!busy){s.wait+=dt;if(s.wait>.55){s.wait=0;s.step++;if(s.step>=PLAN.length){stopPlan();msg='Across: all four phases done.'}}}}
+    const k=solve();
+    if(!k.ok){s.tip={k,a:0,w:.4,done:false};held=null;stopPlan()}
+    s.cam=lerp(s.cam,camT(),1-Math.exp(-4*dt));
+    draw(k);status(k);
+    const legsIdle=Math.abs(s.u[0]-s.uT[0])<1e-6&&Math.abs(s.u[1]-s.uT[1])<1e-6;
+    if(!held&&(s.step<0||s.paused)&&legsIdle&&!s.tip&&Math.abs(s.cam-camT())<.5)return false}
+  const Lp=K.loop(cv,step,false);
+  const run=()=>{if(!Lp.playing)Lp.play()};
+  const supText=k=>{const n=k.sup.map(p=>p[1]);return n.length>1?n.slice(0,-1).join(', ')+' and '+n[n.length-1]:n[0]||'nothing'};
+  function status(k){k=k||solve();
+    if(s.tip){const t=s.tip,kk=t.k;stEl.className='status bad';phEl.textContent='Tipped';
+      if(!t.done){stEl.textContent='Tipping…';return}
+      stEl.textContent=!kk.sup.length?'Fell: nothing was resting on a table. Reset to try again.':kk.sup.length<2?`Tipped ${kk.dir>0?'forward':'backward'} over the ${kk.edge}: it was the only support on a table, and one axle cannot hold the vehicle up. Reset to try again.`:
+        `Tipped ${kk.dir>0?'forward':'backward'}: the center of mass passed the ${kk.edge}, the ${kk.dir>0?'front':'rear'}most support on a table. Reset to try again.`;
+      U.set('margin','tipped');return}
+    stEl.className='status'+(msg.startsWith('Blocked')||msg.startsWith('Both')||msg.startsWith('No wheel')?' bad':'');
+    stEl.textContent=msg||(s.step>=0?PLAN[s.step][0]:`Stable: the center of mass is ${Math.round(k.m)} mm inside the supports (${supText(k)}).`);
+    phEl.textContent=s.step>=0?`Step ${s.step+1} of ${PLAN.length}${s.paused?' · paused':''}`:'Side view · report dimensions';
+    const T=Math.max(k.T1,k.T2);
+    U.set('margin',k.ok?`${Math.round(k.m)} mm`:'tipping');U.set('L',`${Math.round(k.S)} mm`);
+    U.set('tilt',k.al>1e-3?`${fmt(k.al/DEG,1)}°`:'0°');U.set('T',`${fmt(T,1)} N`);U.set('th',`${fmt(k.th,1)}°`);
+    U.set('tq',`${fmt(T*1.4/G,2)} kg·cm`)}
+  /* ---------- drawing ---------- */
+  function draw(k){k=k||solve();const {c,w,h}=fit(cv);
+    const ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),acc=css('--accent'),good=css('--good'),warn=css('--warn'),surf=css('--surface'),blue=css('--blue');
+    const nar=w<560,Wv=nar?840:1260,Y0=-140,Y1=350,sc=Math.min(w/Wv,h/(Y1-Y0)),ox=w/2-s.cam*sc,oy=h/2+(Y0+Y1)/2*sc;
+    const P=(x,y)=>[ox+x*sc,oy-y*sc],mm=v=>Math.max(1,v*sc);
+    // tables
+    const xa=-ox/sc-20,xb=(w-ox)/sc+20,[a0,t0]=P(xa,0),[g0]=P(0,0),[g1]=P(GAP,0),[a1]=P(xb,0),th=30*sc;
+    c.fillStyle=soft;c.fillRect(a0,t0,g0-a0,th);c.fillRect(g1,t0,a1-g1,th);
+    c.strokeStyle=ink;c.lineWidth=1.5;c.beginPath();c.moveTo(a0,t0);c.lineTo(g0,t0);c.lineTo(g0,t0+th);c.lineTo(a0,t0+th);c.moveTo(a1,t0+th);c.lineTo(g1,t0+th);c.lineTo(g1,t0);c.lineTo(a1,t0);c.stroke();
+    c.save();c.setLineDash([3,4]);c.strokeStyle=ln;c.beginPath();c.moveTo(g0,t0+th);c.lineTo(g0,h);c.moveTo(g1,t0+th);c.lineTo(g1,h);c.stroke();c.restore();
+    const dy=P(0,-85)[1];arrow(c,(g0+g1)/2,dy,g0+2,dy,mut,1,6);arrow(c,(g0+g1)/2,dy,g1-2,dy,mut,1,6);
+    txt(c,dims?'gap 350 mm · widest L − l0 = 362 mm':'350 mm gap',(g0+g1)/2,dy-6,{align:'center',size:nar?10:11});
+    // vehicle
     c.save();
-    if(s.tip){const [px,py]=P(s.tip.piv,0);c.translate(px,py);c.rotate(s.tip.dir*s.tip.a);c.translate(-px,-py)}
-    const xl=s.xL,xr=xR(),lx=loadX();
-    // rail and actuator
-    line(c,[P(xl-LOFF-20,272),P(xr+LOFF+20,272)],mut,Math.max(3,10*sc));
-    line(c,[P(xl,250),P(xr,250)],ink,Math.max(1.5,4*sc));
-    // counterweight on ropes
-    const [cx]=P(lx,0),[,ty]=P(0,268),[,by]=P(0,205);line(c,[[cx-12*sc,ty],[cx-14*sc,by]],mut,1);line(c,[[cx+12*sc,ty],[cx+14*sc,by]],mut,1);
-    c.fillStyle=acc;const bw=70*sc;c.fillRect(cx-bw/2,by,bw,bw);c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(cx-bw/2,by,bw,bw);
-    // frames
-    [[xl,-1,0],[xr,1,1]].forEach(([xc,o,i])=>{
-      const wheel=P(xc+o*HB,25),base0=P(xc-HB,45),base1=P(xc+HB,45);
-      line(c,[P(xc-52,48),P(xc-14,268),P(xc+14,268),P(xc+52,48)],ink,Math.max(2,9*sc));
-      line(c,[P(xc-34,150),P(xc+34,150)],ink,Math.max(1.5,6*sc));
-      line(c,[base0,base1],mut,Math.max(2,11*sc));
-      dot(c,wheel[0],wheel[1],25*sc,surf,ink,Math.max(1.5,4*sc));dot(c,wheel[0],wheel[1],6*sc,ink);
-      // servo leg at the inner end
-      const fx=xc-o*HB,over=!onTable(fx),fy=lerp(34,over?-18:0,s.leg[i]);
-      const pv=P(fx,52),ft=P(fx-o*14,fy);line(c,[pv,ft],s.leg[i]>.98&&!over?good:(over&&s.leg[i]>.5?warn:acc),Math.max(2,6*sc));
-      dot(c,ft[0],ft[1],Math.max(2,5*sc),s.leg[i]>.98&&!over?good:mut)});
+    if(s.tip){const t=s.tip;if(k.sup.length<2&&k.piv==null){c.translate(0,t.a*260*sc)}else{const [px,py]=P(k.piv,0);c.translate(px,py);c.rotate(k.dir*t.a);c.translate(-px,-py)}}
+    const V=(i,x,y)=>{const p=k.W(k.fr(i,x,y));return P(p[0],p[1])};
+    const path=(i,pts)=>{pts.forEach((p,j)=>{const q=V(i,p[0],p[1]);j?c.lineTo(q[0],q[1]):c.moveTo(q[0],q[1])});c.closePath()};
+    const box=(i,x0,x1,y0,y1,fill,stroke,lw)=>{c.beginPath();path(i,[[x0,y0],[x1,y0],[x1,y1],[x0,y1]]);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=lw||1;c.stroke()}};
+    const bar=(p0,p1,wd,fill,edge)=>{c.save();c.lineCap='butt';if(edge){c.strokeStyle=edge;c.lineWidth=mm(wd)+2;c.beginPath();c.moveTo(p0[0],p0[1]);c.lineTo(p1[0],p1[1]);c.stroke()}
+      c.strokeStyle=fill;c.lineWidth=mm(wd);c.beginPath();c.moveTo(p0[0],p0[1]);c.lineTo(p1[0],p1[1]);c.stroke();c.restore()};
+    const circ=(q,r,fill,stroke,lw)=>{c.beginPath();c.arc(q[0],q[1],Math.max(1.5,r*sc),0,TAU);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=lw||1;c.stroke()}};
+    const S=k.S,DARK='#20272e';
+    // slide rail: one bar from frame to frame that bends as the far frame hangs, with the telescoping slide in the middle
+    const sp=(S+32)/3,A=V(0,-16,227),A2=V(0,-16+sp,227),B2=V(1,-16+sp,227),B=V(1,-16,227);
+    const bz=t=>{const u=1-t;return[u*u*u*A[0]+3*u*u*t*A2[0]+3*u*t*t*B2[0]+t*t*t*B[0],u*u*u*A[1]+3*u*u*t*A2[1]+3*u*t*t*B2[1]+t*t*t*B[1]]};
+    const seg=(t0,t1)=>{const o=[];for(let j=0;j<=20;j++)o.push(bz(lerp(t0,t1,j/20)));return o};
+    const pl=(pts,col,lw)=>{c.save();c.lineCap='butt';c.lineJoin='round';c.strokeStyle=col;c.lineWidth=lw;c.beginPath();pts.forEach((p,j)=>j?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.stroke();c.restore()};
+    pl(seg(0,1),mut,mm(18)+2);pl(seg(0,1),soft,mm(18));pl(seg((S/2-84)/(S+32),(S/2+116)/(S+32)),ln,mm(8));
+    // linear actuator: cylinder on the rear frame, rod clamped to the front frame
+    bar(V(0,260,251),V(1,-39,251),5,mut);bar(V(0,3.5,251),V(0,260,251),12,ln,ink);box(1,-46,-32,244,258,mut);
+    for(const i of [0,1]){const Lg=k.L[i];
+      // V-shaped side column with its cut-out, and the boss around the rope rod
+      c.beginPath();path(i,[[-135,245],[-14,245],[-14,96],[-38,37],[-57,37]]);path(i,[[-107,236],[-44,236],[-44,124],[-50,113],[-60,110],[-68,118]]);
+      c.save();c.globalAlpha=.32;c.fillStyle=mut;c.fill('evenodd');c.restore();c.strokeStyle=ink;c.lineWidth=1;c.stroke();
+      c.save();c.globalAlpha=.32;circ(V(i,-ROD,191),9,mut);c.restore();
+      box(i,-135,21,238,245,surf,ink);                                   // top plate
+      box(i,-57,111,25,37,surf,ink);                                      // lower plate
+      bar(V(i,-16,98),V(i,92,48),9,surf,ink);                             // diagonal brace
+      box(i,-133,-100,200,226,ln,ink);box(i,-100,-90,196,232,mut);         // worm-gear motor and its bracket
+      circ(V(i,-69,215),14,surf,ink);circ(V(i,-69,215),4,ink);             // rope drum, 28 mm
+      circ(V(i,-ROD,191),4,ink);                                          // rope support rod
+      if(i===0){box(0,-122,-64,245,277,DARK,ink);box(0,-112,-80,262,272,warn);box(0,-62,-6,245,257,good,ink)}
+      else{box(1,-134,-38,245,277,DARK,ink);box(1,-124,-50,271,281,good,ink)} // stepper drivers and boards on top
+      box(i,-52,-4,37,60,blue,ink);                                       // servo
+      const pv=V(i,LEG.px,LEG.py),bc=V(i,Lg.bx,Lg.by),ca=Lg.a-125*DEG,crank=V(i,LEG.px+13*Math.sin(ca),LEG.py-13*Math.cos(ca));
+      line(c,[V(i,-14,52),crank],mut,mm(3));                              // servo rod to the leg's crank
+      bar(pv,bc,6,soft,ink);bar(pv,crank,5,soft,ink);circ(pv,2.5,ink);
+      circ(bc,LEG.r,surf,k.L[i].depth>0&&(i?k.pf:k.pr)?good:ink,1.5);      // bearing at the foot
+      // wheel, 40 mm, spokes turn as it rolls
+      const wc=V(i,0,20),wx=wheelAt(k,i)[0],rot=-wx/20;
+      circ(wc,20,DARK,ink);c.save();c.strokeStyle='#8b959e';c.lineWidth=Math.max(1,1.6*sc);c.beginPath();
+      for(let j=0;j<10;j++){const an=rot+j*TAU/10;c.moveTo(wc[0]+Math.cos(an)*4*sc,wc[1]+Math.sin(an)*4*sc);c.lineTo(wc[0]+Math.cos(an)*16*sc,wc[1]+Math.sin(an)*16*sc)}c.stroke();c.restore();
+      circ(wc,3,'#8b959e')}
+    // rope: drum -> rod -> load -> rod -> drum
+    const Pc=P(k.Pl[0],k.Pl[1]);
+    line(c,[V(0,-69,201),V(0,-ROD,191),Pc,V(1,-ROD,191),V(1,-69,201)],acc,Math.max(1.3,2.2*sc));
+    // load: 1.7 kg steel cube in its container, hanging plumb under the rope
+    const lb=P(k.Pl[0]-32,k.Pl[1]-5),lw=64*sc;line(c,[Pc,P(k.Pl[0],k.Pl[1]-5)],ink,1);
+    c.fillStyle=surf;c.fillRect(lb[0],lb[1],lw,lw);c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(lb[0],lb[1],lw,lw);
+    c.fillStyle=mut;c.fillRect(lb[0]+6*sc,lb[1]+6*sc,52*sc,52*sc);
+    if(!nar)txt(c,'1.7 kg',lb[0]+lw/2,lb[1]+lw/2+4,{align:'center',size:10,color:surf});
     // center of mass
-    const cm=com(),[mx,my]=P(cm,150),col=st.ok&&!s.tip?good:warn;
+    const [mx,my]=P(k.cx,k.cy),col=k.ok&&!s.tip?good:warn;
     c.save();c.setLineDash([4,4]);c.strokeStyle=col;c.lineWidth=1;c.beginPath();c.moveTo(mx,my);c.lineTo(mx,t0);c.stroke();c.restore();
-    dot(c,mx,my,8,surf,col,2);line(c,[[mx-12,my],[mx+12,my]],col,1.5);line(c,[[mx,my-12],[mx,my+12]],col,1.5);
+    dot(c,mx,my,7,surf,col,2);line(c,[[mx-11,my],[mx+11,my]],col,1.5);line(c,[[mx,my-11],[mx,my+11]],col,1.5);
+    // dimensions from Figure 20, drawn on the vehicle
+    if(dims&&!s.tip){const dl=(p0,p1,label,above)=>{c.save();c.strokeStyle=ink;c.lineWidth=1;c.beginPath();c.moveTo(p0[0],p0[1]);c.lineTo(p1[0],p1[1]);c.stroke();
+        const an=Math.atan2(p1[1]-p0[1],p1[0]-p0[0]),nx=-Math.sin(an)*4,ny=Math.cos(an)*4;
+        [p0,p1].forEach(p=>{c.beginPath();c.moveTo(p[0]-nx,p[1]-ny);c.lineTo(p[0]+nx,p[1]+ny);c.stroke()});c.restore();
+        const mxp=(p0[0]+p1[0])/2,myp=(p0[1]+p1[1])/2;c.save();c.font='500 '+(nar?10:11)+'px '+MONO;const tw=c.measureText(label).width+8;
+        c.fillStyle=surf;c.fillRect(mxp-tw/2,myp+(above?-17:4),tw,14);c.restore();txt(c,label,mxp,myp+(above?-6:15),{align:'center',size:nar?10:11,color:ink})};
+      c.save();c.setLineDash([2,3]);c.strokeStyle=mut;c.lineWidth=1;[0,1].forEach(i=>{const a=V(i,0,40),b=V(i,0,300);c.beginPath();c.moveTo(a[0],a[1]);c.lineTo(b[0],b[1]);c.stroke()});c.restore();
+      dl(V(0,0,296),V(1,0,296),`L = ${Math.round(S)} mm`,true);
+      c.save();c.setLineDash([5,4]);line(c,[V(0,-ROD,191),V(1,-ROD,191)],mut,1);c.restore();
+      dl(V(0,-ROD,172),V(0,0,172),'l4 = 120',false);
+      txt(c,`D = ${Math.round(k.Dd)} · rope R = ${Math.round(k.R)} mm`,(V(0,-ROD,191)[0]+V(1,-ROD,191)[0])/2,V(0,S/2,197)[1],{align:'center',size:nar?10:11,color:ink});
+      [0,1].forEach(i=>{const Lg=k.L[i];if(Lg.depth>0)dl(V(i,0,-14),V(i,Lg.bx,-14),'l0 = 84',false)})}
     c.restore();
-    // support markers (when upright)
-    if(!s.tip)st.S.forEach(x=>{const [sx]=P(x,0);c.fillStyle=good;c.beginPath();c.moveTo(sx,t0+1);c.lineTo(sx-5,t0+9);c.lineTo(sx+5,t0+9);c.closePath();c.fill()});
-    txt(c,'center of mass',mx+12,my-10,{color:col})}
+    // supports on a table
+    if(!s.tip&&k.sup.length){const xs=k.sup.map(p=>p[0]),lo=Math.min(...xs),hi=Math.max(...xs);
+      c.save();c.globalAlpha=.6;c.strokeStyle=good;c.lineWidth=4;c.beginPath();c.moveTo(P(lo,0)[0],t0-2);c.lineTo(P(hi,0)[0],t0-2);c.stroke();c.restore();
+      xs.forEach(x=>{const [sx]=P(x,0);c.fillStyle=good;c.beginPath();c.moveTo(sx,t0+1);c.lineTo(sx-5,t0+9);c.lineTo(sx+5,t0+9);c.closePath();c.fill()})}
+    if(!nar||!dims)txt(c,'center of mass',mx+13,my-9,{color:col,size:nar?10:11})}
   // wiring
   playB.addEventListener('click',()=>{
     if(s.step>=0&&!s.paused){s.paused=true;playB.textContent='Resume';status();return}
     if(s.step>=0&&s.paused){s.paused=false;playB.textContent='Pause';run();return}
     init();s.step=0;playB.textContent='Pause';run()});
-  const cancelPlan=()=>{if(s.step>=0){s.step=-1;s.paused=false;playB.textContent='Play the plan'}};
   U.el('reset').addEventListener('click',()=>{init();draw();status()});
-  host.querySelectorAll('[data-hold]').forEach(b=>hold(b,()=>{if(s.tip)return;cancelPlan();held={k:b.dataset.hold,dir:+b.dataset.dir};run()},()=>{held=null}));
-  host.querySelectorAll('[data-leg]').forEach(b=>b.addEventListener('click',()=>{if(s.tip)return;cancelPlan();const i=+b.dataset.leg;s.legT[i]=s.legT[i]?0:1;msg='';syncLegs();run()}));
-  init();K.redraw(draw);draw();status();
+  dimB.addEventListener('click',()=>{dims=!dims;dimB.setAttribute('aria-pressed',String(dims));draw(s.tip?s.tip.k:null)});
+  host.querySelectorAll('[data-hold]').forEach(b=>hold(b,()=>{if(s.tip)return;stopPlan();held={k:b.dataset.hold,dir:+b.dataset.dir};run()},()=>{held=null}));
+  host.querySelectorAll('[data-leg]').forEach(b=>b.addEventListener('click',()=>{if(s.tip)return;stopPlan();const i=+b.dataset.leg;s.uT[i]=s.uT[i]?0:1;msg='';syncLegs();run()}));
+  init();K.redraw(()=>draw(s.tip?s.tip.k:null));draw();status();
+};
+/* ---------------------------------------------------------------------
+   GAP-CROSSING VEHICLE · the report's two sizing checks (§2.4.5), with its
+   numbers as the defaults.
+   Load transfer (Figures 24-26): rods D = 683 mm apart, rope R = 706 mm,
+   load m where the segments meet, l = the rear segment. Equilibrium of the
+   load gives the two tensions; the worm-gear torque is T x 14 mm (28 mm
+   drum) and the rod shear 2T cos(37°/2), from the 37° wrap of Figure 25.
+   Inclination (Figure 23): 1/2 M g l3 - m g l4 - F_link l5 = 0,
+   F_rod / sin127° = F_link / sin117°, T = F_rod x 27 mm x sin84.5°,
+   against the TD8135 servo's 32.7 kg·cm. The linkage is drawn from
+   Figure 23 with the report's angles.
+   --------------------------------------------------------------------- */
+D['gap-check']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note" data-k="note"></span></div>
+    ${seg('tab','Check',[['rope','Rope and winch'],['servo','Servo leg']],'rope')}
+    <canvas data-k="cv" class="cv-wide cv-check" role="img" aria-label="The report's rope-tension and servo-torque checks, drawn live"></canvas>
+    <div class="controls" data-k="c-rope">${slider('l','Load position l (rear rope)',25,681,1,353)}${slider('R','Rope length R',690,780,1,706)}${slider('m','Load m',.5,3,.1,1.7)}</div>
+    <div class="controls" data-k="c-servo" style="display:none">${slider('M','Vehicle mass M',2,4,.1,2.8)}${slider('ms','Load m',0,2.6,.1,1.7)}</div>
+    <div data-k="r-rope">${readout([['t1','T1 rear rope'],['t2','T2 front rope'],['th','Angle θ'],['pk','Peak on the run'],['wq','Worm gear, of 11'],['sh','Rod shear']])}</div>
+    <div data-k="r-servo" style="display:none">${readout([['m1','½Mg · l3'],['m2','mg · l4'],['fl','F_link'],['fr','F_rod'],['tq','Servo, of 32.7'],['sf','Safety factor']])}</div>
+  </div>`;
+  const U=bind(host),cv=U.el('cv'),noteEl=U.el('note'),G=9.81,D0=683,DEG=Math.PI/180;
+  let tab='rope';
+  // ---------- rope ----------
+  function rope(l,R,m){const a=(l*l-(R-l)*(R-l)+D0*D0)/(2*D0),h=Math.sqrt(Math.max(0,l*l-a*a)),W=m*G;
+    const u1=[-a/l,h/l],u2=[(D0-a)/(R-l),h/(R-l)],det=u1[0]*u2[1]-u2[0]*u1[1];
+    return{a,h,u1,u2,T1:-u2[0]*W/det,T2:u1[0]*W/det,th:Math.acos(clamp(u1[0]*u2[0]+u1[1]*u2[1],-1,1))/DEG}}
+  function ropeAll(){const R=U.val('R'),m=U.val('m'),l=clamp(U.val('l'),25,R-25),pts=[];let pk={T:0};
+    for(let x=25;x<=R-25+1e-9;x+=(R-50)/240){const r=rope(x,R,m);pts.push([x,r.T1,r.T2,r.th]);const T=Math.max(r.T1,r.T2);if(T>pk.T)pk={T,l:x,th:r.th}}
+    return{R,m,l,cur:rope(l,R,m),pts,pk}}
+  function drawRope(c,w,h){const o=ropeAll(),r=o.cur,ink=css('--ink'),mut=css('--muted'),acc=css('--accent'),blue=css('--blue'),good=css('--good'),surf=css('--surface'),ln=css('--line');
+    const nar=w<560,L=nar?{x:0,y:0,w,h:h*.46}:{x:0,y:0,w:w*.48,h},B=nar?{x:0,y:h*.5,w,h:h*.5}:{x:w*.5,y:0,w:w*.5,h};
+    // geometry, true to scale
+    const hb=Math.sqrt(Math.pow(o.R/2,2)-Math.pow(D0/2,2))+100,sc=Math.min((L.w-36)/D0,(L.h-60)/hb),x0=L.x+(L.w-D0*sc)/2,y0=L.y+Math.max(30,(L.h-hb*sc)/2);
+    const P=(x,y)=>[x0+x*sc,y0-y*sc],r1=P(0,0),r2=P(D0,0),pl=P(r.a,-r.h);
+    c.save();c.setLineDash([4,4]);line(c,[r1,r2],mut,1);c.restore();
+    txt(c,`D = ${D0} mm`,(r1[0]+r2[0])/2,y0-8,{align:'center'});
+    line(c,[r1,pl,r2],acc,2);dot(c,r1[0],r1[1],5,surf,ink,2);dot(c,r2[0],r2[1],5,surf,ink,2);
+    // load
+    const bw=Math.max(14,60*sc);c.fillStyle=surf;c.fillRect(pl[0]-bw/2,pl[1]+3,bw,bw);c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(pl[0]-bw/2,pl[1]+3,bw,bw);
+    c.fillStyle=mut;c.fillRect(pl[0]-bw/2+3,pl[1]+6,bw-6,bw-6);
+    // forces at the junction, 1 N = k px
+    const k=Math.min(2.6,(nar?60:78)/Math.max(o.pk.T,1));
+    arrow(c,pl[0],pl[1],pl[0]+r.u1[0]*r.T1*k,pl[1]-r.u1[1]*r.T1*k,ink,2,8);arrow(c,pl[0],pl[1],pl[0]+r.u2[0]*r.T2*k,pl[1]-r.u2[1]*r.T2*k,blue,2,8);
+    arrow(c,pl[0]+bw/2+8,pl[1]+bw*.4,pl[0]+bw/2+8,pl[1]+bw*.4+o.m*G*k,mut,1.5,7);
+    txt(c,`mg = ${fmt(o.m*G,1)} N`,pl[0]+bw/2+14,pl[1]+bw*.4+o.m*G*k*.6,{size:10.5});
+    // angle between the segments
+    const a1=Math.atan2(-r.u1[1],r.u1[0]),a2=Math.atan2(-r.u2[1],r.u2[0]);c.save();c.strokeStyle=good;c.lineWidth=1.5;c.beginPath();c.arc(pl[0],pl[1],22,a2,a1,true);c.stroke();c.restore();
+    txt(c,`θ = ${fmt(r.th,1)}°`,pl[0],pl[1]-28,{align:'center',color:good,weight:500});
+    txt(c,`l = ${Math.round(o.l)}`,(r1[0]+pl[0])/2-4,(r1[1]+pl[1])/2+16,{align:'right',size:10.5});
+    txt(c,`R − l = ${Math.round(o.R-o.l)}`,(r2[0]+pl[0])/2+4,(r2[1]+pl[1])/2+16,{size:10.5});
+    // chart, like Figure 26
+    c.save();c.translate(B.x,B.y);
+    const yMax=Math.max(10,Math.ceil(o.pk.T*1.15/5)*5),p=plot(c,B.w,B.h,{x:[0,o.R],y:[0,yMax],xt:ticks(0,o.R,nar?4:5),yt:ticks(0,yMax,5),xl:'l, rear rope (mm)',yl:'tension (N)',pad:[38,40,22,34]});
+    const X=p.X,Y=p.Y,TY=t=>Y(yMax*(t-90)/90);
+    [90,120,150,180].forEach(t=>txt(c,t+'°',B.w-p.pr+6,TY(t)+4,{size:10,color:good}));
+    p.clip(()=>{line(c,o.pts.map(q=>[X(q[0]),Y(q[1])]),ink,2);line(c,o.pts.map(q=>[X(q[0]),Y(q[2])]),blue,2);line(c,o.pts.map(q=>[X(q[0]),TY(q[3])]),good,1.5,[5,4])});
+    const xl=X(o.l);c.save();c.strokeStyle=mut;c.lineWidth=1;c.setLineDash([2,3]);c.beginPath();c.moveTo(xl,p.y1);c.lineTo(xl,p.y0);c.stroke();c.restore();
+    dot(c,xl,Y(r.T1),4.5,ink);dot(c,xl,Y(r.T2),4.5,blue);dot(c,xl,TY(r.th),4,good);
+    dot(c,X(o.pk.l),Y(o.pk.T),3,surf,acc,2);txt(c,`peak ${fmt(o.pk.T,1)} N at θ ${fmt(o.pk.th,1)}°`,X(o.pk.l),Y(o.pk.T)+17,{align:'center',size:10.5,color:css('--accent-ink')});
+    txt(c,'T1',p.x0+6,p.y1+12,{color:ink,weight:500});txt(c,'T2',p.x0+28,p.y1+12,{color:blue,weight:500});txt(c,nar?'θ':'θ, right axis',p.x0+50,p.y1+12,{color:good,size:10.5});
+    c.restore();
+    const T=Math.max(r.T1,r.T2);
+    U.set('t1',`${fmt(r.T1,1)} N`);U.set('t2',`${fmt(r.T2,1)} N`);U.set('th',`${fmt(r.th,1)}°`);U.set('pk',`${fmt(o.pk.T,1)} N`);
+    U.set('wq',`${fmt(o.pk.T*1.4/G,2)} kg·cm`);U.set('sh',`${fmt(2*o.pk.T*Math.cos(18.5*DEG),1)} N`);
+    U.out('l',`${Math.round(o.l)} mm`);U.out('R',`${Math.round(o.R)} mm`);U.out('m',`${fmt(o.m,1)} kg`);
+    noteEl.textContent='Figures 24–26 · rods 683 mm apart'}
+  // ---------- servo ----------
+  // Figure 23 in mm about the wheel center; x outward (servo side), y up
+  const LK=(()=>{const B=[-62,12],dir=a=>[Math.cos(a*DEG),Math.sin(a*DEG)],H=[B[0]+107*dir(25.7)[0],B[1]+107*dir(25.7)[1]];
+    const S=[H[0]+27*dir(290.2)[0],H[1]+27*dir(290.2)[1]],A=[B[0]+34*dir(142.7)[0],B[1]+34*dir(142.7)[1]],F=[B[0]+27.5*dir(-90.3)[0],B[1]+27.5*dir(-90.3)[1]];return{A,B,H,S,F}})();
+  function servo(){const M=U.val('M'),m=U.val('ms'),m1=.5*M*G*.223,m2=m*G*.120,Fl=(m1-m2)/.0585,Fr=Fl*Math.sin(127*DEG)/Math.sin(117*DEG),T=Fr*.027*Math.sin(84.5*DEG);
+    return{M,m,m1,m2,Fl,Fr,T,kgcm:T*100/G}}
+  function drawServo(c,w,h){const o=servo(),ink=css('--ink'),mut=css('--muted'),acc=css('--accent'),blue=css('--blue'),good=css('--good'),warn=css('--warn'),surf=css('--surface'),soft=css('--soft'),ln=css('--line');
+    const nar=w<560,L=nar?{x:0,y:0,w,h:h*.48}:{x:0,y:0,w:w*.46,h},B=nar?{x:0,y:h*.5,w,h:h*.5}:{x:w*.5,y:0,w:w*.5,h};
+    const up=o.Fl>=0;
+    // left: moments about the wheel (inward to the left, as for the front frame in Figure 20)
+    {const sc=(L.w-40)/400,cx=L.x+20+255*sc,by=L.y+L.h*.42,X=v=>cx-v*sc,k=Math.min(2.4,(L.h*.26)/Math.max(20,o.m*G,.5*o.M*G,Math.abs(o.Fl)));
+      line(c,[[X(250),by],[X(-140),by]],ink,3);
+      c.fillStyle=soft;c.strokeStyle=ink;c.lineWidth=1;c.beginPath();c.moveTo(cx,by+2);c.lineTo(cx-9,by+18);c.lineTo(cx+9,by+18);c.closePath();c.fill();c.stroke();
+      txt(c,'wheel',cx,by+31,{align:'center',size:10.5});
+      const down=(x,F,lab,col)=>{arrow(c,X(x),by-F*k-3,X(x),by-3,col,2,8);txt(c,lab,X(x),by-F*k-9,{align:'center',size:10.5,color:col,weight:500})};
+      down(223,.5*o.M*G,`½Mg ${fmt(.5*o.M*G,1)} N`,ink);down(-120,o.m*G,`mg ${fmt(o.m*G,1)} N`,mut);
+      const fl=Math.abs(o.Fl)*k;if(fl>1)arrow(c,X(58.5),by+3+(up?fl:0),X(58.5),by+3+(up?0:fl),up?good:warn,2,8);
+      txt(c,`F_link ${fmt(o.Fl,1)} N`,X(58.5)-6,by+Math.max(fl,12)+16,{align:'right',size:10.5,color:up?good:warn,weight:500});
+      const dim=(x,lab,yy)=>{c.save();c.strokeStyle=mut;c.lineWidth=1;c.beginPath();c.moveTo(cx,yy);c.lineTo(X(x),yy);c.moveTo(X(x),yy-4);c.lineTo(X(x),yy+4);c.moveTo(cx,yy-4);c.lineTo(cx,yy+4);c.stroke();c.restore();txt(c,lab,(cx+X(x))/2,yy-5,{align:'center',size:10})};
+      const dy=Math.min(L.y+L.h-(nar?26:34),by+Math.max(fl,12)+44);dim(223,'l3 = 223',dy);dim(-120,'l4 = 120',dy);dim(58.5,'l5 = 58.5',dy+22);
+      if(!nar)txt(c,`${fmt(o.m1,2)} − ${fmt(o.m2,2)} = F_link × 0.0585 (N·m)`,L.x+L.w/2,L.y+L.h-6,{align:'center',size:10.5})}
+    // right: the linkage of Figure 23
+    {const sc=Math.min((B.w-130)/172,(B.h-110)/80),ox=B.x+16+113*sc,oy=B.y+B.h-64-20.5*sc,P=p=>[ox+p[0]*sc,oy-p[1]*sc],{A,B:Bj,H,S,F}=LK;
+      line(c,[[B.x+10,oy+20.5*sc],[B.x+B.w-10,oy+20.5*sc]],mut,1);
+      const rr=(x0,x1,y0,y1,fill)=>{const a=P([x0,y1]),b=P([x1,y0]);c.fillStyle=fill;c.fillRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1])};
+      rr(-113,58.6,10,20.7,surf);rr(10,50,20.7,41.4,blue);
+      const wc=P([0,0]);dot(c,wc[0],wc[1],20.5*sc,'#20272e',ink,1);dot(c,wc[0],wc[1],3,'#8b959e');
+      const pA=P(A),pB=P(Bj),pH=P(H),pS=P(S),pF=P(F);
+      line(c,[pA,pB],ink,4);line(c,[pB,pH],ink,3);line(c,[pB,pF],ink,4);line(c,[pH,pS],ink,4);
+      dot(c,pA[0],pA[1],4,surf,ink,1.5);dot(c,pB[0],pB[1],3.5,ink);dot(c,pH[0],pH[1],3,ink);dot(c,pS[0],pS[1],4,surf,ink,1.5);dot(c,pF[0],pF[1],5*sc,surf,ink,1.5);
+      txt(c,'34',(pA[0]+pB[0])/2-12,(pA[1]+pB[1])/2,{size:10});txt(c,'107',(pB[0]+pH[0])/2-6,(pB[1]+pH[1])/2-6,{size:10});txt(c,'27',(pH[0]+pS[0])/2+6,(pH[1]+pS[1])/2,{size:10});
+      const ang=(p,a0,a1,lab,dx,dy)=>{c.save();c.strokeStyle=mut;c.lineWidth=1;c.beginPath();c.arc(p[0],p[1],14,-a1*DEG,-a0*DEG);c.stroke();c.restore();txt(c,lab,p[0]+dx,p[1]+dy,{size:10,color:mut})};
+      ang(pB,25.7,142.7,'117°',-8,-16);ang(pB,-90.3,25.7,'116°',14,14);ang(pH,205.7,290.2,'84.5°',-34,10);
+      const k=Math.min(3,(B.h*.15)/Math.max(10,Math.abs(o.Fl)));
+      if(Math.abs(o.Fl)>.05){const fb=[pF[0],pF[1]+5*sc];arrow(c,fb[0],fb[1]+(up?Math.abs(o.Fl)*k:0)+2,fb[0],fb[1]+(up?0:Math.abs(o.Fl)*k)+2,up?good:warn,2,8)}
+      const d=[Math.cos(25.7*DEG),-Math.sin(25.7*DEG)];if(Math.abs(o.Fr)>.05)arrow(c,pH[0]-d[0]*Math.abs(o.Fr)*k*(up?1:0),pH[1]-d[1]*Math.abs(o.Fr)*k*(up?1:0),pH[0]-d[0]*Math.abs(o.Fr)*k*(up?0:1),pH[1]-d[1]*Math.abs(o.Fr)*k*(up?0:1),acc,2,8);
+      txt(c,`F_rod ${fmt(Math.abs(o.Fr),1)} N`,pH[0]-d[0]*Math.abs(o.Fr)*k*.5-4,pH[1]-d[1]*Math.abs(o.Fr)*k*.5-10,{align:'right',size:10.5,color:css('--accent-ink'),weight:500});
+      c.save();c.strokeStyle=blue;c.lineWidth=2;c.beginPath();c.arc(pS[0],pS[1],16,-.6,1.9);c.stroke();c.restore();
+      txt(c,`T ${fmt(Math.abs(o.kgcm),2)} kg·cm`,pS[0]+20,pS[1]+4,{size:10.5,color:blue,weight:500});
+      if(Math.abs(o.Fl)>.05)txt(c,`F_link ${fmt(Math.abs(o.Fl),1)} N`,pF[0]+10,pF[1]+5*sc+Math.abs(o.Fl)*k*.6+8,{size:10.5,color:up?good:warn,weight:500});
+      txt(c,'servo',P([30,30])[0],P([30,30])[1]+4,{align:'center',size:10,color:surf});
+      txt(c,'foot',pF[0]-10,pF[1]+4,{align:'right',size:10})}
+    U.set('m1',`${fmt(o.m1,2)} N·m`);U.set('m2',`${fmt(o.m2,2)} N·m`);U.set('fl',`${fmt(o.Fl,1)} N`);U.set('fr',`${fmt(o.Fr,1)} N`);
+    U.set('tq',`${fmt(o.kgcm,2)} kg·cm`);U.set('sf',up?`${fmt(32.7/Math.max(o.kgcm,1e-6),1)}×`:'leg unloaded');
+    U.out('M',`${fmt(o.M,1)} kg`);U.out('ms',`${fmt(o.m,1)} kg`);
+    noteEl.textContent=up?'Figure 23 · worst case for the servo':'The load outweighs the frame: the leg carries nothing'}
+  function draw(){const {c,w,h}=fit(cv);(tab==='rope'?drawRope:drawServo)(c,w,h)}
+  U.seg('tab',v=>{tab=v;U.el('c-rope').style.display=v==='rope'?'':'none';host.querySelector('[data-k="r-rope"]').style.display=v==='rope'?'':'none';
+    U.el('c-servo').style.display=v==='servo'?'':'none';host.querySelector('[data-k="r-servo"]').style.display=v==='servo'?'':'none';draw()});
+  U.on('R',()=>{const R=U.val('R'),l=U.el('l');l.max=R-25;if(+l.value>R-25)l.value=R-25;draw()});
+  ['l','m','M','ms'].forEach(k=>U.on(k,draw));
+  K.redraw(draw);draw();
 };
 
 /* ---------------------------------------------------------------------
