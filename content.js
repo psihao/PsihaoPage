@@ -94,21 +94,72 @@ window.SITE = {
         { name: "Jiheng Luan", email: "luanjiheng5620@gmail.com" },
         { name: "Ali El Malti", email: "ali.elmalti@epfl.ch" }
       ],
-      advisors: [],
+      advisorLabel: "Instructor", advisors: [{ name: "Youyi Bi", email: "" }],
       demos: [
         { id: "gap-cross", title: "Cross the gap",
           caption: "Side view with the report's gap and masses (2.8 kg vehicle, 1.7 kg load); the geometry is simplified. The vehicle stays up only while its center of mass, the crosshair, stays between support points that are on a table. Play the four-phase plan, or drive it yourself: let the front frame overhang before winching the counterweight back and it tips." }
       ],
-      media: [
-        { type: "image", src: "media/gap-crossing/phase1.webp", caption: "Phase 1: load moved back, left leg down, right frame extended over the gap" },
-        { type: "image", src: "media/gap-crossing/phase2.webp", caption: "Phase 2: both frames landed, counterweight winched across" },
-        { type: "image", src: "media/gap-crossing/phase3.webp", caption: "Phase 3: right leg down, left frame retracted across" },
-        { type: "image", src: "media/gap-crossing/phase4.webp", caption: "Phase 4: across, legs up, driving on" },
-        { type: "image", src: "media/gap-crossing/cad.webp", caption: "SolidWorks assembly" },
-        { type: "image", src: "media/gap-crossing/explode.webp", caption: "Exploded view" },
-        { type: "image", src: "media/gap-crossing/fea.webp", caption: "Stress in the frame with the far side cantilevered (SolidWorks Simulation)" },
-        { type: "image", src: "media/gap-crossing/contracted.webp", caption: "Folded to fit the 50 × 30 × 30 cm limit" }
+      structureIntro: "The report follows the usual design path: requirements, concepts, an embodiment in six systems, the checks that sized them, and the crossing itself.",
+      structure: [
+        { title: "Requirements",
+          body: [
+            "The machine had to start inside 50 × 30 × 30 cm, cross a gap of at least 20 cm under full remote control, and stay stable the whole way. We wrote customer requirements (compact, long reach, steady, controllable, able to carry load, reversible) and turned them into measurable specifications: span, safety factor, control delay, load-to-weight ratio and extension range.",
+            "A QFD matrix linked the two lists and ranked structural stability, extension and controllability as the most critical."
+          ],
+          results: [ { v: "50 × 29 × 25 cm", l: "folded size" }, { v: "4.5 kg", l: "total mass, with the 1.7 kg load" }, { v: "35 cm", l: "gap crossed, against 20 cm required" } ],
+          figs: [ { src: "media/gap-crossing/contracted.webp", caption: "Folded to fit the size limit" } ] },
+        { title: "From concepts to one modular design",
+          body: [
+            "We brainstormed scissor extensions, rails, two-body machines with separate supports, and compact one-body designs. Instead of picking one whole concept, we split the machine into four functions (the crossing strategy, extension, weight shifting and locomotion), compared mechanisms for each, and voted.",
+            "The result combines the best of each: one body with a telescopic extension, a sliding counterweight and an active inclination system."
+          ],
+          figs: [ { src: "media/gap-crossing/cad.webp", caption: "SolidWorks assembly of the final design" } ] },
+        { title: "Six systems in one body",
+          body: [
+            { list: [
+              "<b>Frame:</b> front and rear frames of 6 mm PLA plates that carry the bending moment of the extended half.",
+              "<b>Motion:</b> four 12 V N20 gear motors on the lower plates.",
+              "<b>Extension:</b> a 250 mm linear actuator (60 N, 8 mm/s) pushes the frames apart while an aluminium slider carries the hanging half.",
+              "<b>Inclination:</b> a servo-driven linkage forms a three-point support and tilts the frame to make up for its sag.",
+              "<b>Load transfer:</b> two worm-gear motors wind a nylon rope between drums to move a 1.7 kg steel cube from end to end.",
+              "<b>Cables:</b> two cable guides keep the wiring safe as the distance between the frames changes."
+            ] },
+            "Most parts are 3D-printed PLA at 50% infill; the slider, support rods and servo arms are aluminium 6061."
+          ],
+          figs: [ { src: "media/gap-crossing/explode.webp", caption: "Exploded view" } ] },
+        { title: "Will the frame and the servo hold?",
+          body: [
+            "With the center of mass placed mid-span, the end of the slide bar carries a shear force of 14 N and a bending moment of 3.08 N·m. SolidWorks FEA puts the peak stress in the aluminium slider at 50.65 MPa, far below its 310 MPa, but a few points on the PLA upper plate pass PLA's 42 MPa. The sag it predicts matched the real machine, which is why the inclination system is needed.",
+            "For the servo, the worst case is when the supporting force, the linkage angle and the lever arm all peak together. Balancing moments on the frame and resolving the force through the linkage:",
+            { tex: ["\\tfrac12Mg\\,l_3-mg\\,l_4-F_{\\text{link}}\\,l_5=0", "\\frac{F_{\\text{rod}}}{\\sin127^\\circ}=\\frac{F_{\\text{link}}}{\\sin117^\\circ}", "T_{\\max}=F_{\\text{rod}}\\times27\\ \\text{mm}\\times\\sin84.5^\\circ"] },
+            "with $M=2.8$ kg, $m=1.7$ kg, $l_3=223$ mm, $l_4=120$ mm and $l_5=58.5$ mm."
+          ],
+          results: [ { v: "4.46 kg·cm", l: "servo torque needed, against 32.7 kg·cm available" }, { v: "50.65 MPa", l: "peak stress in the aluminium slider" } ],
+          note: "The analysis recommends a thicker or reshaped upper plate to spread the stress.",
+          figs: [ { src: "media/gap-crossing/fea.webp", caption: "Stress in the frame with the far side cantilevered (SolidWorks Simulation)" } ] },
+        { title: "Moving the counterweight",
+          body: [
+            "The two worm-gear motors turn at the same speed in opposite directions, so the rope length between the support rods stays constant ($D=683$ mm, $R=706$ mm). Video of the test showed the largest tension when the two rope segments were 150.6° apart, and a MATLAB analysis of that geometry gives the peak tension. The drum torque follows directly:",
+            { tex: "T_{\\text{motor}}=T_{\\text{rope}}\\times\\frac{d_{\\text{drum}}}{2}=33\\ \\text{N}\\times14\\ \\text{mm}" },
+            "An Arduino Mega takes commands over an HC-05 Bluetooth link. It drives the N20 motors and the actuator through L298N drivers and the worm-gear motors through TB6600 drivers, all from one 12 V battery with two 5 V converters."
+          ],
+          results: [ { v: "33 N", l: "peak rope tension, against 2,332 N allowed" }, { v: "62.6 N", l: "shear on each support rod" }, { v: "4.72 kg·cm", l: "worm-gear torque, against 11 kg·cm available" } ] },
+        { title: "Crossing in four phases",
+          body: [
+            { list: [
+              "Load moved back, left leg down, right frame extended over the gap.",
+              "Both frames landed, counterweight winched across.",
+              "Right leg down, left frame retracted across.",
+              "Across, legs up, driving on."
+            ] },
+            "On test day it crossed 35 cm with the 1.7 kg load in under 300 s. That is slow but steady, which was the point: we chose stability over speed. The parts cost ¥995 in total."
+          ],
+          figLayout: "row",
+          figs: [ { src: "media/gap-crossing/phase1.webp", caption: "Phase 1" }, { src: "media/gap-crossing/phase2.webp", caption: "Phase 2" }, { src: "media/gap-crossing/phase3.webp", caption: "Phase 3" }, { src: "media/gap-crossing/phase4.webp", caption: "Phase 4" } ] },
+        { title: "What we concluded",
+          body: [ "The balance between structure and control decided how stable the crossing was, and early design choices fixed most of the reliability. Next time: fewer mechanisms, a stiffer frame, a smoother control strategy, and more reliable, faster parts with spares on hand." ] }
       ],
+      media: [],
       docs: [
         { title: "Design report", kind: "Report · 24 pages", file: "VM250Report.pdf", size: "13.7 MB", feature: "The design report",
           view: { pages: "media/gap-crossing/report", n: 24, w: 1240, h: 1754 } }
@@ -505,16 +556,40 @@ window.SITE = {
         { name: "Sihao Peng", email: "psihao@umich.edu", me: true },
         { name: "Shangrong Yang", email: "andy_yang2005@sjtu.edu.cn" }
       ],
-      advisors: [],
+      advisorLabel: "Instructor", advisors: [{ name: "Mian Li", email: "" }, { name: "Yang Liu", email: "" }, { name: "Irene Wei", email: "" }],
       demos: [
         { id: "vision-track", title: "Track the ball",
           caption: "Left: what the camera sees and the color mask the pipeline keeps. Right: top view. Drag the ball or let it drive, pick where the vehicle should sit, and push the ball faster than 0.25 m/s or farther than 0.5 m to see tracking break." }
       ],
+      structureIntro: "From a problem to a tested prototype: what the vehicle has to do, how it sees, how it moves, what it carries, and how well it tracked.",
+      structure: [
+        { title: "The problem",
+          body: [
+            "Working on something that moves usually means stopping it first, and holding a position next to a moving object by hand is slow, imprecise and sometimes dangerous. Camera drones such as DJI's can follow a target, but they struggle to film from low down and cannot carry much.",
+            "Our answer is a ground vehicle that keeps a set position relative to a moving target, with a connector for expansion kits."
+          ] },
+        { title: "How it sees",
+          body: [
+            "An OpenMV camera on a servo gimbal finds the target by color and shape, reports where it sits in the frame and measures its distance $d$. The Arduino turns the gimbal to keep the target centered, so the gimbal angle $\\theta$ is the target's bearing. Together they place the target relative to the vehicle:",
+            { tex: "\\mathbf r=d\\,(\\cos\\theta,\\ \\sin\\theta)" }
+          ],
+          figs: [ { src: "media/vision-vehicle/cad-main.webp", caption: "Main assembly: gimbal, camera, Arduino and mecanum chassis" } ] },
+        { title: "How it moves",
+          body: [
+            "The Arduino compares $\\mathbf r$ with the position it was asked to hold and drives four mecanum wheels through motor drivers. Mecanum wheels move the chassis sideways and diagonally without turning it, so the vehicle can hold a position on any side of the target.",
+            "We split the build into four tasks: the vehicle and its circuit, the camera settings for a chosen target, serial communication between camera and Arduino, and the algorithm that keeps the relative position."
+          ] },
+        { title: "One platform, three jobs",
+          body: [ "Expansion kits turn the tracker into different tools. We built prototypes for filming from a low angle, carrying cargo, and putting out small fires." ],
+          figLayout: "row",
+          figs: [ { src: "media/vision-vehicle/proto-filming.webp", caption: "Filming module" }, { src: "media/vision-vehicle/proto-carrying.webp", caption: "Cargo module" }, { src: "media/vision-vehicle/proto-extinguishing.webp", caption: "Extinguisher module" } ] },
+        { title: "Validation",
+          body: [ "We tested tracking with a red ball as the target. Within half a meter, turning at up to 30°/s and moving at up to 0.25 m/s, the vehicle tracked it steadily in 80% of the runs." ],
+          results: [ { v: "80%", l: "of runs tracked steadily" }, { v: "< 0.5 m", l: "target range" }, { v: "≤ 0.25 m/s", l: "target speed" }, { v: "≤ 30°/s", l: "turning speed" } ] },
+        { title: "What we concluded",
+          body: [ "The vehicle identifies a target, tracks it, holds several relative positions and carries different kits. Next would be any angle and distance, targets that move freely, and a remote control to change the relative position on the fly." ] }
+      ],
       media: [
-        { type: "image", src: "media/vision-vehicle/cad-main.webp", caption: "Main assembly: gimbal, camera, Arduino and mecanum chassis" },
-        { type: "image", src: "media/vision-vehicle/proto-filming.webp", caption: "Filming module" },
-        { type: "image", src: "media/vision-vehicle/proto-carrying.webp", caption: "Cargo module" },
-        { type: "image", src: "media/vision-vehicle/proto-extinguishing.webp", caption: "Extinguisher module" },
         { type: "model", src: "models/vehicle.stl", placeholder: "vehicle", caption: "3D model. Placeholder until the SolidWorks export is added." }
       ],
       docs: [
@@ -545,14 +620,35 @@ window.SITE = {
         { id: "mobi-modes", title: "Unfold it",
           caption: "A block model of the poster's three modes (driving and working; cooking, showering and resting; sleeping), 480 × 192 × 192 cm folded. Pick a mode and drag to look around. The real model will replace these blocks." }
       ],
-      media: [
-        { type: "image", src: "media/mobi-cell/mode1.webp", caption: "Mode 1: driving and working" },
-        { type: "image", src: "media/mobi-cell/mode2.webp", caption: "Mode 2: kitchen out, solar roof up" },
-        { type: "image", src: "media/mobi-cell/mode3.webp", caption: "Mode 3: sleeping" },
-        { type: "image", src: "media/mobi-cell/axonometric.webp", caption: "Axonometric view" },
-        { type: "image", src: "media/mobi-cell/kitchen-slide.webp", caption: "Kitchen module on its slide" },
-        { type: "image", src: "media/mobi-cell/solar-roof.webp", caption: "Lifting solar roof" }
+      structureIntro: "A green-architecture design: who it is for, how it transforms, and what makes it low-carbon.",
+      structure: [
+        { title: "Who it is for",
+          body: [ "Young workers who commute a long way, often 90 minutes by subway, because rent near work is out of reach. MOBI-CELL is meant as transitional housing, not a permanent home in a car: it reuses idle electric cars and empty parking spaces to cut commutes and ease the shortage of affordable housing." ] },
+        { title: "A shelter that folds into the car",
+          body: [ "The unit is built around an electric car without changing the car's structure. When parked, support legs steady it; every structure retracts again for driving." ],
+          results: [ { v: "480 × 192 × 192 cm", l: "folded, ready to drive" }, { v: "3", l: "modes" } ],
+          figs: [ { src: "media/mobi-cell/axonometric.webp", caption: "Axonometric view of the whole unit" } ] },
+        { title: "Three modes",
+          body: [ { list: [
+            "<b>Mode 1, driving and working:</b> everything retracted.",
+            "<b>Mode 2, cooking, showering and resting:</b> the rear kitchen compartment slides out and the solar roof lifts.",
+            "<b>Mode 3, sleeping:</b> a fold-out unit becomes a bed and a shower, with a multi-mode water tank."
+          ] } ],
+          figLayout: "row",
+          figs: [ { src: "media/mobi-cell/mode1.webp", caption: "Mode 1: driving and working" }, { src: "media/mobi-cell/mode2.webp", caption: "Mode 2: kitchen out, solar roof up" }, { src: "media/mobi-cell/mode3.webp", caption: "Mode 3: sleeping" } ] },
+        { title: "Modules inside",
+          body: [ { list: [
+            "<b>Kitchen:</b> an induction cooktop with a built-in water supply and automatic waste-water collection, next to a height-adjustable table.",
+            "<b>Shower:</b> retracts flush into its panel box and pulls out with curtains for privacy.",
+            "<b>Bed:</b> folds out for the night.",
+            "<b>Water:</b> a multi-mode tank harvests rainwater and recycles grey water."
+          ] } ],
+          figs: [ { src: "media/mobi-cell/kitchen-slide.webp", caption: "Kitchen module on its slide" } ] },
+        { title: "Low-carbon energy",
+          body: [ "Two sources: the car's charging supplies the main power, and the lifting solar roof runs the lights, the electronics and the expansion mechanisms." ],
+          figs: [ { src: "media/mobi-cell/solar-roof.webp", caption: "Lifting solar roof" } ] }
       ],
+      media: [],
       docs: [
         { title: "Poster", kind: "Poster · 2 versions", file: "Group8_Poster.pdf", size: "13.9 MB", feature: "The poster",
           view: { pages: "media/mobi-cell/poster", n: 2, w: 2200, h: 3113 } }
@@ -583,6 +679,41 @@ window.SITE = {
           caption: "Single-qubit gates are rotations of the Bloch sphere; on a cold-atom qubit each one is a laser or microwave pulse of set length and phase. H, then Z, then H gives X. Drag the sphere to turn it." },
         { id: "quantum-rydberg", title: "Rydberg blockade",
           caption: "Drive two atoms toward a Rydberg state. Inside the blockade radius their interaction pushes the doubly excited state off resonance, so only one atom can be excited and the pair oscillates √2 times faster. That conditional behavior is what builds a controlled-Z gate." }
+      ],
+      structureIntro: "My half of the team's talk, from the basics of qubits to how cold atoms become qubits and how Rydberg atoms entangle them.",
+      structure: [
+        { title: "Qubits and gates",
+          body: [
+            "A classical bit is 0 or 1; a qubit can be any superposition of the two, and two qubits live in the tensor product of their spaces. Some two-qubit states, such as the Bell states, cannot be written as a product at all: they are entangled.",
+            { tex: ["|\\psi\\rangle=\\alpha|0\\rangle+\\beta|1\\rangle,\\quad |\\alpha|^2+|\\beta|^2=1", "\\frac{|00\\rangle+|11\\rangle}{\\sqrt2}\\neq\\big(a|0\\rangle+b|1\\rangle\\big)\\otimes\\big(c|0\\rangle+d|1\\rangle\\big)"] },
+            "Gates are unitary matrices. Single-qubit gates rotate the state; two-qubit gates such as CNOT create entanglement:",
+            { tex: ["H=\\frac{1}{\\sqrt2}\\begin{pmatrix}1&1\\\\1&-1\\end{pmatrix}", "X=\\begin{pmatrix}0&1\\\\1&0\\end{pmatrix}", "\\text{CNOT}=\\begin{pmatrix}1&0&0&0\\\\0&1&0&0\\\\0&0&0&1\\\\0&0&1&0\\end{pmatrix}"] }
+          ],
+          results: [ { v: "HZH = X", l: "gates compose by matrix multiplication (Model 1)" } ] },
+        { title: "Four ways to build a qubit",
+          body: [ "The team compared four platforms: quantum dots; ion traps, where single ions held by electric fields serve as qubits with long coherence times; superconducting circuits, where Josephson junctions make macroscopic artificial atoms; and cold atoms, my part." ] },
+        { title: "Cooling atoms",
+          body: [
+            "Atoms make usable qubits only when nearly at rest. Each absorbed photon kicks an atom by $\\hbar k$, so a laser tuned against its motion slows it with a scattering force that saturates at",
+            { tex: ["F_{\\text{scatt}}=\\hbar k\\times R_{\\text{scatt}}", "F_{\\max}=\\frac{\\hbar k\\,\\Gamma}{2}"] },
+            "Laser, magnetic and polarization-gradient cooling bring the cloud down step by step, and evaporative cooling finishes the job: lowering the evaporation frequency from 990 to 972 kHz turns a thermal cloud into a pure Bose–Einstein condensate."
+          ] },
+        { title: "Trapping and seeing them",
+          body: [ "Interfering laser beams form optical lattices that hold one atom per site, and spatial light modulators shape arrays of optical tweezers in any pattern. Single-atom imaging then reads out each site, which makes cold atoms a platform for precision measurement, quantum simulation and quantum information." ] },
+        { title: "Rydberg atoms and the blockade",
+          body: [
+            "Excite the outer electron to a principal quantum number $n$ of tens to hundreds and the atom becomes huge, with a strong dipole–dipole interaction between neighbors:",
+            { tex: ["\\frac{1}{\\lambda}=R_H\\Big(\\frac{1}{n^2}-\\frac{1}{m^2}\\Big)", "V_{dd}=\\frac{e^2}{4\\pi\\varepsilon_0}\\,\\frac{\\mathbf d_1\\cdot\\mathbf d_2-3(\\mathbf d_1\\cdot\\hat{\\mathbf n})(\\mathbf d_2\\cdot\\hat{\\mathbf n})}{R^3}"] },
+            "Within a blockade radius the interaction shifts the doubly excited state off resonance, so a laser can excite only one atom of the group. The group then shares a single excitation,",
+            { tex: "|W\\rangle=\\frac{1}{\\sqrt N}\\sum_{i=1}^{N}|g_1g_2\\cdots r_i\\cdots g_N\\rangle" },
+            "which oscillates $\\sqrt N$ times faster than one atom alone. Model 2 shows this for two atoms."
+          ] },
+        { title: "Gates from the blockade",
+          body: [
+            "The blockade is a built-in condition: whether the target atom can be excited depends on the control atom. A $\\pi$ pulse on the control, a $2\\pi$ pulse on the target and another $\\pi$ pulse on the control flip the sign of every basis state except $|00\\rangle$, a controlled-Z gate up to single-qubit phases. Hadamard gates on the target turn it into a CNOT:",
+            { tex: ["U=\\mathrm{diag}(1,-1,-1,-1)", "\\text{CNOT}=(I\\otimes H)\\,\\text{CZ}\\,(I\\otimes H)"] },
+            "Defect-free atom arrays, high-fidelity gates, simulated spin models and single-photon nonlinear optics have made Rydberg atoms one of the most promising platforms for quantum computing."
+          ] }
       ],
       media: [],
       docs: [
