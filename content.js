@@ -338,12 +338,19 @@ window.SITE = {
           figs: [ { src: "media/coaster/fig-clothoid.webp", caption: "A clothoid loop: the fitted Kanonen curve, mirrored at the top (report, Figure 5)" } ] },
         { title: "Measuring a real loop: Kanonen",
           body: [
-            "We scaled a photo of the Kanonen train in ImageJ against the train's known length, 9.5 m, traced the track with the Kappa curvature plugin, and fitted Fresnel integrals to the right half of the loop, mirrored at the top:",
+            "All we had was one photo of the Kanonen train in its loop. We turned it into track coordinates in ImageJ, in three steps:",
+            { ordered: true, list: [
+              "Set the scale. The only length we knew in the photo was the train's, 9.5 m, and the train sits on a curve. So we traced it as a chain of straight segments, cart by cart and across each connector, and set ImageJ's scale so the whole chain measures 9.5 m. Laid end to end, the chain is the scale bar across the top of the screenshots.",
+              "Trace the track. We clicked sample points along the inner rail, and the Kappa curvature plugin fitted an open B-spline through them. That gives a smooth, densely sampled curve in meters, with its curvature at every point, which we exported as coordinates.",
+              "Fit the curve. We put the origin under the top of the loop, plotted the points and fitted Fresnel integrals to the right half of the loop, mirrored at the top:"
+            ] },
             { tex: ["x(t)=a\\Big(\\int_0^t\\cos\\frac{\\pi u^2}{2}\\,du-c\\Big)", "y(t)=b\\Big(\\int_0^t\\sin\\frac{\\pi u^2}{2}\\,du-d\\Big)+h"] },
             "with $a=23.46$, $b=22.17$, $c=0.529$, $d=0.714$, $h=11.22$ m and $0\\le t\\le\\sqrt2$. The right half matches closely. The left half drifts because the camera faced the right side and the two halves are not in one plane."
           ],
           results: [ { v: "9.5 m", l: "train length used to set the scale" }, { v: "11.2 m", l: "height of the top in the fit" } ],
-          figs: [ { src: "media/coaster/fig-fitted.webp", caption: "Traced track (dashed) and the fitted clothoid loop (report, Figure 6)" } ] },
+          figs: [ { src: "media/coaster/fig-imagej-scale.webp", caption: "Step 1, setting the scale: the train traced as straight segments that together measure 9.5 m (report, Figure 3). Photo: A.-M. Pendrill, Roller Coaster Database" },
+            { src: "media/coaster/fig-imagej-kappa.webp", caption: "Step 2, tracing the track: the Kappa plugin's B-spline along the rail, with its curvature plot on the right (report, Figure 4)" },
+            { src: "media/coaster/fig-fitted.webp", caption: "Step 3, the fit: traced track (dashed) and the fitted clothoid loop (report, Figure 6)" } ] },
         { title: "A train is not a point",
           body: [
             "A 9.5 m train cannot be one point: while its front is already over the top, its end is still climbing. We cut it into a chain of point masses and let the chain stand in for the continuous train (Model 2 animates this):",
