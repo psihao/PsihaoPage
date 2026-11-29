@@ -340,7 +340,11 @@ D['gap-cross']=function(host,K){
    Inclination (Figure 23): 1/2 M g l3 - m g l4 - F_link l5 = 0,
    F_rod / sin127° = F_link / sin117°, T = F_rod x 27 mm x sin84.5°,
    against the TD8135 servo's 32.7 kg·cm. The linkage is drawn from
-   Figure 23 with the report's angles.
+   Figure 23 with the report's angles and moved as a four-bar: frame A-S,
+   servo horn S-H 27 mm, rod H-B 107 mm, leg A-B 34 mm with the foot fixed
+   to it. At each horn angle the torque to hold the foot down follows from
+   moments about A: F_rod = F_link (x_F - x_A) / d, T = F_rod x 27 mm x sin(H).
+   The stowed horn angle (30° before Figure 23) is this model's estimate.
    --------------------------------------------------------------------- */
 D['gap-check']=function(host,K){
   host.innerHTML=`<div class="demo">
@@ -348,40 +352,49 @@ D['gap-check']=function(host,K){
     ${seg('tab','Check',[['rope','Rope and winch'],['servo','Servo leg']],'rope')}
     <canvas data-k="cv" class="cv-wide cv-check" role="img" aria-label="The report's rope-tension and servo-torque checks, drawn live"></canvas>
     <div class="controls" data-k="c-rope">${slider('l','Load position l (rear rope)',25,681,1,353)}${slider('R','Rope length R',690,780,1,706)}${slider('m','Load m',.5,3,.1,1.7)}</div>
-    <div class="controls" data-k="c-servo" style="display:none">${slider('M','Vehicle mass M',2,4,.1,2.8)}${slider('ms','Load m',0,2.6,.1,1.7)}</div>
+    <div class="controls" data-k="c-servo" style="display:none">${slider('sv','Servo turned from stowed',0,30.2,.1,30.2)}${slider('M','Vehicle mass M',2,4,.1,2.8)}${slider('ms','Load m',0,2.6,.1,1.7)}</div>
+    <div class="btnrow" data-k="b-servo" style="display:none;margin-top:10px"><button class="btn primary" type="button" data-k="splay">Play</button><span class="note">The servo lowers the leg, holds, and lifts it again.</span></div>
     <div data-k="r-rope">${readout([['t1','T1 rear rope'],['t2','T2 front rope'],['th','Angle θ'],['pk','Peak on the run'],['wq','Worm gear, of 11'],['sh','Rod shear']])}</div>
-    <div data-k="r-servo" style="display:none">${readout([['m1','½Mg · l3'],['m2','mg · l4'],['fl','F_link'],['fr','F_rod'],['tq','Servo, of 32.7'],['sf','Safety factor']])}</div>
+    <div data-k="r-servo" style="display:none">${readout([['m1','½Mg · l3'],['m2','mg · l4'],['fl','F_link at the foot'],['fr','F_rod, this angle'],['tq','Servo torque, of 32.7'],['sf','Safety factor']])}</div>
   </div>`;
   const U=bind(host),cv=U.el('cv'),noteEl=U.el('note'),G=9.81,D0=683,DEG=Math.PI/180;
   let tab='rope';
   // ---------- rope ----------
-  function rope(l,R,m){const a=(l*l-(R-l)*(R-l)+D0*D0)/(2*D0),h=Math.sqrt(Math.max(0,l*l-a*a)),W=m*G;
-    const u1=[-a/l,h/l],u2=[(D0-a)/(R-l),h/(R-l)],det=u1[0]*u2[1]-u2[0]*u1[1];
-    return{a,h,u1,u2,T1:-u2[0]*W/det,T2:u1[0]*W/det,th:Math.acos(clamp(u1[0]*u2[0]+u1[1]*u2[1],-1,1))/DEG}}
+  // Where the far segment would have to pull outward, it goes slack and the load hangs from the near rod.
+  function rope(l,R,m){const W=m*G,a=(l*l-(R-l)*(R-l)+D0*D0)/(2*D0);
+    if(a<=0)return{a:0,h:l,u1:[0,1],u2:null,T1:W,T2:0,th:NaN,slack:2};
+    if(a>=D0)return{a:D0,h:R-l,u1:null,u2:[0,1],T1:0,T2:W,th:NaN,slack:1};
+    const h=Math.sqrt(Math.max(0,l*l-a*a)),u1=[-a/l,h/l],u2=[(D0-a)/(R-l),h/(R-l)],det=u1[0]*u2[1]-u2[0]*u1[1];
+    return{a,h,u1,u2,T1:-u2[0]*W/det,T2:u1[0]*W/det,th:Math.acos(clamp(u1[0]*u2[0]+u1[1]*u2[1],-1,1))/DEG,slack:0}}
   function ropeAll(){const R=U.val('R'),m=U.val('m'),l=clamp(U.val('l'),25,R-25),pts=[];let pk={T:0};
     for(let x=25;x<=R-25+1e-9;x+=(R-50)/240){const r=rope(x,R,m);pts.push([x,r.T1,r.T2,r.th]);const T=Math.max(r.T1,r.T2);if(T>pk.T)pk={T,l:x,th:r.th}}
     return{R,m,l,cur:rope(l,R,m),pts,pk}}
   function drawRope(c,w,h){const o=ropeAll(),r=o.cur,ink=css('--ink'),mut=css('--muted'),acc=css('--accent'),blue=css('--blue'),good=css('--good'),surf=css('--surface'),ln=css('--line');
     const nar=w<560,L=nar?{x:0,y:0,w,h:h*.46}:{x:0,y:0,w:w*.48,h},B=nar?{x:0,y:h*.5,w,h:h*.5}:{x:w*.5,y:0,w:w*.5,h};
     // geometry, true to scale
-    const hb=Math.sqrt(Math.pow(o.R/2,2)-Math.pow(D0/2,2))+100,sc=Math.min((L.w-36)/D0,(L.h-60)/hb),x0=L.x+(L.w-D0*sc)/2,y0=L.y+Math.max(30,(L.h-hb*sc)/2);
+    const hb=Math.sqrt(Math.pow(o.R/2,2)-Math.pow(D0/2,2))+100,sc=Math.min((L.w-(nar?64:96))/D0,(L.h-60)/hb),x0=L.x+(L.w-D0*sc)/2,y0=L.y+Math.max(30,(L.h-hb*sc)/2);
     const P=(x,y)=>[x0+x*sc,y0-y*sc],r1=P(0,0),r2=P(D0,0),pl=P(r.a,-r.h);
     c.save();c.setLineDash([4,4]);line(c,[r1,r2],mut,1);c.restore();
     txt(c,`D = ${D0} mm`,(r1[0]+r2[0])/2,y0-8,{align:'center'});
-    line(c,[r1,pl,r2],acc,2);dot(c,r1[0],r1[1],5,surf,ink,2);dot(c,r2[0],r2[1],5,surf,ink,2);
+    // a slack segment hangs in a loose curve of its own length
+    const loose=(q,len)=>{const ch=Math.hypot(q[0]-pl[0],q[1]-pl[1])/sc,sag=Math.sqrt(Math.max(0,3*ch*(len-ch)/8))*sc,mx=(q[0]+pl[0])/2,my=(q[1]+pl[1])/2;
+      c.save();c.strokeStyle=acc;c.lineWidth=1.5;c.setLineDash([5,4]);c.beginPath();c.moveTo(pl[0],pl[1]);c.quadraticCurveTo(mx,my+2*sag,q[0],q[1]);c.stroke();c.restore();
+      txt(c,'slack',mx,my+sag+14,{align:'center',size:10.5,color:css('--accent-ink')})};
+    if(r.slack===2){line(c,[r1,pl],acc,2);loose(r2,o.R-o.l)}else if(r.slack===1){line(c,[pl,r2],acc,2);loose(r1,o.l)}else line(c,[r1,pl,r2],acc,2);
+    dot(c,r1[0],r1[1],5,surf,ink,2);dot(c,r2[0],r2[1],5,surf,ink,2);
     // load
     const bw=Math.max(14,60*sc);c.fillStyle=surf;c.fillRect(pl[0]-bw/2,pl[1]+3,bw,bw);c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(pl[0]-bw/2,pl[1]+3,bw,bw);
     c.fillStyle=mut;c.fillRect(pl[0]-bw/2+3,pl[1]+6,bw-6,bw-6);
     // forces at the junction, 1 N = k px
     const k=Math.min(2.6,(nar?60:78)/Math.max(o.pk.T,1));
-    arrow(c,pl[0],pl[1],pl[0]+r.u1[0]*r.T1*k,pl[1]-r.u1[1]*r.T1*k,ink,2,8);arrow(c,pl[0],pl[1],pl[0]+r.u2[0]*r.T2*k,pl[1]-r.u2[1]*r.T2*k,blue,2,8);
+    if(r.u1)arrow(c,pl[0],pl[1],pl[0]+r.u1[0]*r.T1*k,pl[1]-r.u1[1]*r.T1*k,ink,2,8);if(r.u2)arrow(c,pl[0],pl[1],pl[0]+r.u2[0]*r.T2*k,pl[1]-r.u2[1]*r.T2*k,blue,2,8);
     arrow(c,pl[0]+bw/2+8,pl[1]+bw*.4,pl[0]+bw/2+8,pl[1]+bw*.4+o.m*G*k,mut,1.5,7);
     txt(c,`mg = ${fmt(o.m*G,1)} N`,pl[0]+bw/2+14,pl[1]+bw*.4+o.m*G*k*.6,{size:10.5});
     // angle between the segments
-    const a1=Math.atan2(-r.u1[1],r.u1[0]),a2=Math.atan2(-r.u2[1],r.u2[0]);c.save();c.strokeStyle=good;c.lineWidth=1.5;c.beginPath();c.arc(pl[0],pl[1],22,a2,a1,true);c.stroke();c.restore();
-    txt(c,`θ = ${fmt(r.th,1)}°`,pl[0],pl[1]-28,{align:'center',color:good,weight:500});
-    txt(c,`l = ${Math.round(o.l)}`,(r1[0]+pl[0])/2-4,(r1[1]+pl[1])/2+16,{align:'right',size:10.5});
-    txt(c,`R − l = ${Math.round(o.R-o.l)}`,(r2[0]+pl[0])/2+4,(r2[1]+pl[1])/2+16,{size:10.5});
+    if(!r.slack){const a1=Math.atan2(-r.u1[1],r.u1[0]),a2=Math.atan2(-r.u2[1],r.u2[0]);c.save();c.strokeStyle=good;c.lineWidth=1.5;c.beginPath();c.arc(pl[0],pl[1],22,a2,a1,true);c.stroke();c.restore();
+      txt(c,`θ = ${fmt(r.th,1)}°`,pl[0],pl[1]-28,{align:'center',color:good,weight:500})}
+    if(r.slack===2)txt(c,`l = ${Math.round(o.l)}`,r1[0]+7,(r1[1]+pl[1])/2+4,{size:10.5});else txt(c,`l = ${Math.round(o.l)}`,(r1[0]+pl[0])/2-4,(r1[1]+pl[1])/2+16,{align:'right',size:10.5});
+    if(r.slack===1)txt(c,`R − l = ${Math.round(o.R-o.l)}`,r2[0]-7,(r2[1]+pl[1])/2+4,{align:'right',size:10.5});else txt(c,`R − l = ${Math.round(o.R-o.l)}`,(r2[0]+pl[0])/2+4,(r2[1]+pl[1])/2+16,{size:10.5});
     // chart, like Figure 26
     c.save();c.translate(B.x,B.y);
     const yMax=Math.max(10,Math.ceil(o.pk.T*1.15/5)*5),p=plot(c,B.w,B.h,{x:[0,o.R],y:[0,yMax],xt:ticks(0,o.R,nar?4:5),yt:ticks(0,yMax,5),xl:'l, rear rope (mm)',yl:'tension (N)',pad:[38,40,22,34]});
@@ -389,65 +402,90 @@ D['gap-check']=function(host,K){
     [90,120,150,180].forEach(t=>txt(c,t+'°',B.w-p.pr+6,TY(t)+4,{size:10,color:good}));
     p.clip(()=>{line(c,o.pts.map(q=>[X(q[0]),Y(q[1])]),ink,2);line(c,o.pts.map(q=>[X(q[0]),Y(q[2])]),blue,2);line(c,o.pts.map(q=>[X(q[0]),TY(q[3])]),good,1.5,[5,4])});
     const xl=X(o.l);c.save();c.strokeStyle=mut;c.lineWidth=1;c.setLineDash([2,3]);c.beginPath();c.moveTo(xl,p.y1);c.lineTo(xl,p.y0);c.stroke();c.restore();
-    dot(c,xl,Y(r.T1),4.5,ink);dot(c,xl,Y(r.T2),4.5,blue);dot(c,xl,TY(r.th),4,good);
-    dot(c,X(o.pk.l),Y(o.pk.T),3,surf,acc,2);txt(c,`peak ${fmt(o.pk.T,1)} N at θ ${fmt(o.pk.th,1)}°`,X(o.pk.l),Y(o.pk.T)+17,{align:'center',size:10.5,color:css('--accent-ink')});
+    dot(c,xl,Y(r.T1),4.5,ink);dot(c,xl,Y(r.T2),4.5,blue);if(!r.slack)dot(c,xl,TY(r.th),4,good);
+    dot(c,X(o.pk.l),Y(o.pk.T),3,surf,acc,2);txt(c,isFinite(o.pk.th)?`peak ${fmt(o.pk.T,1)} N at θ ${fmt(o.pk.th,1)}°`:`peak ${fmt(o.pk.T,1)} N`,X(o.pk.l),Y(o.pk.T)+17,{align:'center',size:10.5,color:css('--accent-ink')});
     txt(c,'T1',p.x0+6,p.y1+12,{color:ink,weight:500});txt(c,'T2',p.x0+28,p.y1+12,{color:blue,weight:500});txt(c,nar?'θ':'θ, right axis',p.x0+50,p.y1+12,{color:good,size:10.5});
     c.restore();
     const T=Math.max(r.T1,r.T2);
-    U.set('t1',`${fmt(r.T1,1)} N`);U.set('t2',`${fmt(r.T2,1)} N`);U.set('th',`${fmt(r.th,1)}°`);U.set('pk',`${fmt(o.pk.T,1)} N`);
+    U.set('t1',r.slack===1?'0 N, slack':`${fmt(r.T1,1)} N`);U.set('t2',r.slack===2?'0 N, slack':`${fmt(r.T2,1)} N`);U.set('th',r.slack?'–':`${fmt(r.th,1)}°`);U.set('pk',`${fmt(o.pk.T,1)} N`);
     U.set('wq',`${fmt(o.pk.T*1.4/G,2)} kg·cm`);U.set('sh',`${fmt(2*o.pk.T*Math.cos(18.5*DEG),1)} N`);
     U.out('l',`${Math.round(o.l)} mm`);U.out('R',`${Math.round(o.R)} mm`);U.out('m',`${fmt(o.m,1)} kg`);
-    noteEl.textContent='Figures 24–26 · rods 683 mm apart'}
+    noteEl.textContent=r.slack?'Load next to a rod: the other rope goes slack':'Figures 24–26 · rods 683 mm apart'}
   // ---------- servo ----------
   // Figure 23 in mm about the wheel center; x outward (servo side), y up
   const LK=(()=>{const B=[-62,12],dir=a=>[Math.cos(a*DEG),Math.sin(a*DEG)],H=[B[0]+107*dir(25.7)[0],B[1]+107*dir(25.7)[1]];
-    const S=[H[0]+27*dir(290.2)[0],H[1]+27*dir(290.2)[1]],A=[B[0]+34*dir(142.7)[0],B[1]+34*dir(142.7)[1]],F=[B[0]+27.5*dir(-90.3)[0],B[1]+27.5*dir(-90.3)[1]];return{A,B,H,S,F}})();
-  function servo(){const M=U.val('M'),m=U.val('ms'),m1=.5*M*G*.223,m2=m*G*.120,Fl=(m1-m2)/.0585,Fr=Fl*Math.sin(127*DEG)/Math.sin(117*DEG),T=Fr*.027*Math.sin(84.5*DEG);
-    return{M,m,m1,m2,Fl,Fr,T,kgcm:T*100/G}}
-  function drawServo(c,w,h){const o=servo(),ink=css('--ink'),mut=css('--muted'),acc=css('--accent'),blue=css('--blue'),good=css('--good'),warn=css('--warn'),surf=css('--surface'),soft=css('--soft'),ln=css('--line');
-    const nar=w<560,L=nar?{x:0,y:0,w,h:h*.48}:{x:0,y:0,w:w*.46,h},B=nar?{x:0,y:h*.5,w,h:h*.5}:{x:w*.5,y:0,w:w*.5,h};
-    const up=o.Fl>=0;
-    // left: moments about the wheel (inward to the left, as for the front frame in Figure 20)
-    {const sc=(L.w-40)/400,cx=L.x+20+255*sc,by=L.y+L.h*.42,X=v=>cx-v*sc,k=Math.min(2.4,(L.h*.26)/Math.max(20,o.m*G,.5*o.M*G,Math.abs(o.Fl)));
-      line(c,[[X(250),by],[X(-140),by]],ink,3);
-      c.fillStyle=soft;c.strokeStyle=ink;c.lineWidth=1;c.beginPath();c.moveTo(cx,by+2);c.lineTo(cx-9,by+18);c.lineTo(cx+9,by+18);c.closePath();c.fill();c.stroke();
-      txt(c,'wheel',cx,by+31,{align:'center',size:10.5});
-      const down=(x,F,lab,col)=>{arrow(c,X(x),by-F*k-3,X(x),by-3,col,2,8);txt(c,lab,X(x),by-F*k-9,{align:'center',size:10.5,color:col,weight:500})};
-      down(223,.5*o.M*G,`½Mg ${fmt(.5*o.M*G,1)} N`,ink);down(-120,o.m*G,`mg ${fmt(o.m*G,1)} N`,mut);
-      const fl=Math.abs(o.Fl)*k;if(fl>1)arrow(c,X(58.5),by+3+(up?fl:0),X(58.5),by+3+(up?0:fl),up?good:warn,2,8);
-      txt(c,`F_link ${fmt(o.Fl,1)} N`,X(58.5)-6,by+Math.max(fl,12)+16,{align:'right',size:10.5,color:up?good:warn,weight:500});
-      const dim=(x,lab,yy)=>{c.save();c.strokeStyle=mut;c.lineWidth=1;c.beginPath();c.moveTo(cx,yy);c.lineTo(X(x),yy);c.moveTo(X(x),yy-4);c.lineTo(X(x),yy+4);c.moveTo(cx,yy-4);c.lineTo(cx,yy+4);c.stroke();c.restore();txt(c,lab,(cx+X(x))/2,yy-5,{align:'center',size:10})};
-      const dy=Math.min(L.y+L.h-(nar?26:34),by+Math.max(fl,12)+44);dim(223,'l3 = 223',dy);dim(-120,'l4 = 120',dy);dim(58.5,'l5 = 58.5',dy+22);
-      if(!nar)txt(c,`${fmt(o.m1,2)} − ${fmt(o.m2,2)} = F_link × 0.0585 (N·m)`,L.x+L.w/2,L.y+L.h-6,{align:'center',size:10.5})}
-    // right: the linkage of Figure 23
-    {const sc=Math.min((B.w-130)/172,(B.h-110)/80),ox=B.x+16+113*sc,oy=B.y+B.h-64-20.5*sc,P=p=>[ox+p[0]*sc,oy-p[1]*sc],{A,B:Bj,H,S,F}=LK;
-      line(c,[[B.x+10,oy+20.5*sc],[B.x+B.w-10,oy+20.5*sc]],mut,1);
+    const S=[H[0]+27*dir(290.2)[0],H[1]+27*dir(290.2)[1]],A=[B[0]+34*dir(142.7)[0],B[1]+34*dir(142.7)[1]];
+    return{A,S,psi0:Math.atan2(H[1]-S[1],H[0]-S[0])/DEG,dF:-90.3-Math.atan2(B[1]-A[1],B[0]-A[0])/DEG}})();
+  const TRAVEL=30.2,PS0=LK.psi0-TRAVEL;
+  // linkage pose for a horn turned sv degrees from stowed
+  function kin(sv){const {A,S}=LK,ps=(PS0+sv)*DEG,H=[S[0]+27*Math.cos(ps),S[1]+27*Math.sin(ps)];
+    const dx=H[0]-A[0],dy=H[1]-A[1],d=Math.hypot(dx,dy),a=(34*34-107*107+d*d)/(2*d),hh=Math.sqrt(Math.max(0,34*34-a*a));
+    const B=[A[0]+(a*dx+hh*dy)/d,A[1]+(a*dy-hh*dx)/d],fa=Math.atan2(B[1]-A[1],B[0]-A[0])+LK.dF*DEG,F=[B[0]+27.5*Math.cos(fa),B[1]+27.5*Math.sin(fa)];
+    const rod=Math.atan2(H[1]-B[1],H[0]-B[0]),dist=Math.abs((B[0]-A[0])*Math.sin(rod)-(B[1]-A[1])*Math.cos(rod));
+    const gap=(p,q)=>{let x=Math.abs(p-q)/DEG%360;return x>180?360-x:x};
+    const angH=gap(rod+Math.PI,Math.atan2(S[1]-H[1],S[0]-H[0])),angB=gap(rod,Math.atan2(A[1]-B[1],A[0]-B[0]));
+    const rodN=(F[0]-A[0])/dist;   // rod force per newton under the foot (moments about A)
+    return{H,B,F,rod,angH,angB,rodN,tqN:rodN*27*Math.sin(angH*DEG)/(G*10)}}   // kg·cm per newton
+  const KS=Array.from({length:61},(_,i)=>{const sv=TRAVEL*i/60;return Object.assign({sv},kin(sv))});
+  let sv=TRAVEL,sph=0;
+  function servo(){const M=U.val('M'),m=U.val('ms'),m1=.5*M*G*.223,m2=m*G*.120,Fl=(m1-m2)/.0585,k=kin(sv),on=sv>=TRAVEL-.05;
+    return{M,m,m1,m2,Fl,k,on,Fr:Fl*k.rodN,kgcm:Math.max(0,Fl)*k.tqN}}
+  function drawServo(c,w,h){const o=servo(),k=o.k,ink=css('--ink'),mut=css('--muted'),acc=css('--accent'),blue=css('--blue'),good=css('--good'),warn=css('--warn'),surf=css('--surface'),soft=css('--soft'),ln=css('--line');
+    const nar=w<560,L=nar?{x:0,y:0,w,h:h*.5}:{x:0,y:0,w:w*.5,h},B=nar?{x:0,y:h*.52,w,h:h*.48}:{x:w*.52,y:0,w:w*.48,h};
+    const up=o.Fl>0;
+    // left: the linkage of Figure 23, moving
+    {const sc=Math.min((L.w-24)/192,(L.h-(nar?46:66))/86),ox=L.x+(L.w-192*sc)/2+120*sc,gy=L.y+L.h-(nar?34:62),oy=gy-20.5*sc,P=p=>[ox+p[0]*sc,oy-p[1]*sc],{A,S}=LK;
+      c.save();c.setLineDash([10,3,2,3]);line(c,[[L.x+8,gy],[L.x+L.w-8,gy]],mut,1);c.restore();
       const rr=(x0,x1,y0,y1,fill)=>{const a=P([x0,y1]),b=P([x1,y0]);c.fillStyle=fill;c.fillRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1])};
-      rr(-113,58.6,10,20.7,surf);rr(10,50,20.7,41.4,blue);
+      rr(-113,58.6,10,20.7,surf);rr(A[0]-7,A[0]+7,20.7,A[1],soft);rr(10,50,20.7,41.4,blue);
+      txt(c,'servo',P([25,30])[0],P([25,30])[1]+4,{align:'center',size:10,color:surf});
       const wc=P([0,0]);dot(c,wc[0],wc[1],20.5*sc,'#20272e',ink,1);dot(c,wc[0],wc[1],3,'#8b959e');
-      const pA=P(A),pB=P(Bj),pH=P(H),pS=P(S),pF=P(F);
-      line(c,[pA,pB],ink,4);line(c,[pB,pH],ink,3);line(c,[pB,pF],ink,4);line(c,[pH,pS],ink,4);
-      dot(c,pA[0],pA[1],4,surf,ink,1.5);dot(c,pB[0],pB[1],3.5,ink);dot(c,pH[0],pH[1],3,ink);dot(c,pS[0],pS[1],4,surf,ink,1.5);dot(c,pF[0],pF[1],5*sc,surf,ink,1.5);
-      txt(c,'34',(pA[0]+pB[0])/2-12,(pA[1]+pB[1])/2,{size:10});txt(c,'107',(pB[0]+pH[0])/2-6,(pB[1]+pH[1])/2-6,{size:10});txt(c,'27',(pH[0]+pS[0])/2+6,(pH[1]+pS[1])/2,{size:10});
-      const ang=(p,a0,a1,lab,dx,dy)=>{c.save();c.strokeStyle=mut;c.lineWidth=1;c.beginPath();c.arc(p[0],p[1],14,-a1*DEG,-a0*DEG);c.stroke();c.restore();txt(c,lab,p[0]+dx,p[1]+dy,{size:10,color:mut})};
-      ang(pB,25.7,142.7,'117°',-8,-16);ang(pB,-90.3,25.7,'116°',14,14);ang(pH,205.7,290.2,'84.5°',-34,10);
-      const k=Math.min(3,(B.h*.15)/Math.max(10,Math.abs(o.Fl)));
-      if(Math.abs(o.Fl)>.05){const fb=[pF[0],pF[1]+5*sc];arrow(c,fb[0],fb[1]+(up?Math.abs(o.Fl)*k:0)+2,fb[0],fb[1]+(up?0:Math.abs(o.Fl)*k)+2,up?good:warn,2,8)}
-      const d=[Math.cos(25.7*DEG),-Math.sin(25.7*DEG)];if(Math.abs(o.Fr)>.05)arrow(c,pH[0]-d[0]*Math.abs(o.Fr)*k*(up?1:0),pH[1]-d[1]*Math.abs(o.Fr)*k*(up?1:0),pH[0]-d[0]*Math.abs(o.Fr)*k*(up?0:1),pH[1]-d[1]*Math.abs(o.Fr)*k*(up?0:1),acc,2,8);
-      txt(c,`F_rod ${fmt(Math.abs(o.Fr),1)} N`,pH[0]-d[0]*Math.abs(o.Fr)*k*.5-4,pH[1]-d[1]*Math.abs(o.Fr)*k*.5-10,{align:'right',size:10.5,color:css('--accent-ink'),weight:500});
-      c.save();c.strokeStyle=blue;c.lineWidth=2;c.beginPath();c.arc(pS[0],pS[1],16,-.6,1.9);c.stroke();c.restore();
-      txt(c,`T ${fmt(Math.abs(o.kgcm),2)} kg·cm`,pS[0]+20,pS[1]+4,{size:10.5,color:blue,weight:500});
-      if(Math.abs(o.Fl)>.05)txt(c,`F_link ${fmt(Math.abs(o.Fl),1)} N`,pF[0]+10,pF[1]+5*sc+Math.abs(o.Fl)*k*.6+8,{size:10.5,color:up?good:warn,weight:500});
-      txt(c,'servo',P([30,30])[0],P([30,30])[1]+4,{align:'center',size:10,color:surf});
-      txt(c,'foot',pF[0]-10,pF[1]+4,{align:'right',size:10})}
-    U.set('m1',`${fmt(o.m1,2)} N·m`);U.set('m2',`${fmt(o.m2,2)} N·m`);U.set('fl',`${fmt(o.Fl,1)} N`);U.set('fr',`${fmt(o.Fr,1)} N`);
-    U.set('tq',`${fmt(o.kgcm,2)} kg·cm`);U.set('sf',up?`${fmt(32.7/Math.max(o.kgcm,1e-6),1)}×`:'leg unloaded');
-    U.out('M',`${fmt(o.M,1)} kg`);U.out('ms',`${fmt(o.m,1)} kg`);
-    noteEl.textContent=up?'Figure 23 · worst case for the servo':'The load outweighs the frame: the leg carries nothing'}
+      // where the foot travels
+      line(c,KS.map(q=>P(q.F)),ln,1.5,[3,3]);
+      const pA=P(A),pB=P(k.B),pH=P(k.H),pS=P(S),pF=P(k.F);
+      line(c,[pA,pB],ink,5);line(c,[pB,pF],ink,5);line(c,[pB,pH],mut,3);line(c,[pS,pH],acc,5);
+      dot(c,pA[0],pA[1],4,surf,ink,1.5);dot(c,pB[0],pB[1],3.5,ink);dot(c,pH[0],pH[1],3,ink);dot(c,pS[0],pS[1],4.5,surf,acc,2);dot(c,pF[0],pF[1],5*sc,surf,ink,1.5);
+      txt(c,'leg',(pB[0]+pF[0])/2+8,(pB[1]+pF[1])/2+4,{size:10});txt(c,'rod 107',(pB[0]+pH[0])/2-4,(pB[1]+pH[1])/2-8,{align:'center',size:10});
+      txt(c,'horn',pH[0]+8,pH[1]-6,{size:10,color:css('--accent-ink')});
+      // the report's two angles, live
+      const arcAt=(p,a0,a1,col)=>{c.save();c.strokeStyle=col;c.lineWidth=1;c.beginPath();let d=a1-a0;while(d>Math.PI)d-=TAU;while(d<-Math.PI)d+=TAU;c.arc(p[0],p[1],13,-a0,-(a0+d),d>0);c.stroke();c.restore()};
+      arcAt(pB,k.rod,Math.atan2(A[1]-k.B[1],A[0]-k.B[0]),mut);txt(c,`${fmt(k.angB,0)}°`,pB[0]-4,pB[1]-17,{align:'center',size:10,color:mut});
+      arcAt(pH,k.rod+Math.PI,Math.atan2(S[1]-k.H[1],S[0]-k.H[0]),mut);txt(c,`${fmt(k.angH,1)}°`,pH[0]-22,pH[1]+16,{align:'center',size:10,color:mut});
+      // torque the servo must give at this angle
+      c.save();c.strokeStyle=blue;c.lineWidth=2;c.beginPath();c.arc(pS[0],pS[1],15,-.4,2.2);c.stroke();c.restore();
+      txt(c,up?`${fmt(o.kgcm,2)} kg·cm`:'no load',pS[0],P([0,10])[1]+14,{align:'center',size:10.5,color:blue,weight:500});
+      if(o.on&&up){const fb=[pF[0],pF[1]+5*sc],len=clamp(o.Fl*1.2,14,(nar?30:42));arrow(c,fb[0],fb[1]+len+2,fb[0],fb[1]+2,good,2.2,8);
+        txt(c,`F_link ${fmt(o.Fl,1)} N`,fb[0]-8,fb[1]+len*.7,{align:'right',size:10.5,color:good,weight:500})}
+      else txt(c,o.on?'foot down, unloaded':'foot in the air',pF[0]-10,pF[1]+4,{align:'right',size:10.5,color:ink});
+      if(!nar)txt(c,`F_link = (½Mg·l3 − mg·l4) / l5 = (${fmt(o.m1,2)} − ${fmt(o.m2,2)}) / 0.0585 = ${fmt(o.Fl,1)} N`,L.x+L.w/2,L.y+L.h-8,{align:'center',size:10.5})}
+    // right: torque against servo angle
+    {const curve=KS.map(q=>[q.sv,Math.max(0,o.Fl)*q.tqN]),top=Math.max(...curve.map(q=>q[1])),yMax=Math.max(40,Math.ceil(top*1.12/10)*10);
+      c.save();c.translate(B.x,B.y);
+      const p=plot(c,B.w,B.h,{x:[0,TRAVEL],y:[0,yMax],xt:[0,10,20,30],yt:ticks(0,yMax,nar?4:5),xf:v=>v+'°',xl:'servo turned from stowed',yl:'torque to hold the leg (kg·cm)',pad:[38,12,22,34]}),X=p.X,Y=p.Y;
+      c.save();c.fillStyle=warn;c.globalAlpha=.08;c.fillRect(p.x0,p.y1,p.x1-p.x0,Y(32.7)-p.y1);c.restore();
+      line(c,[[p.x0,Y(32.7)],[p.x1,Y(32.7)]],warn,1.5,[6,4]);txt(c,'servo limit 32.7',p.x1-4,Y(32.7)-6,{align:'right',size:10.5,color:warn,weight:500});
+      p.clip(()=>line(c,curve.map(q=>[X(q[0]),Y(q[1])]),blue,2.4));
+      const rp=curve[curve.length-1];dot(c,X(rp[0]),Y(rp[1]),3.5,surf,ink,1.5);
+      txt(c,nar?'Figure 23':'Figure 23 pose',X(rp[0])-6,Y(rp[1])-12,{align:'right',size:10.5,color:ink});
+      const xs=X(sv),ys=Y(o.kgcm);c.save();c.strokeStyle=mut;c.lineWidth=1;c.setLineDash([2,3]);c.beginPath();c.moveTo(xs,p.y1);c.lineTo(xs,p.y0);c.stroke();c.restore();
+      dot(c,xs,ys,5,acc,surf,2);if(sv<TRAVEL-1)txt(c,`${fmt(o.kgcm,1)}`,xs-7,ys+17,{align:'right',size:10.5,color:css('--accent-ink'),weight:600});
+      c.restore()}
+    U.set('m1',`${fmt(o.m1,2)} N·m`);U.set('m2',`${fmt(o.m2,2)} N·m`);U.set('fl',`${fmt(o.Fl,1)} N`);U.set('fr',up?`${fmt(o.Fr,1)} N`:'–');
+    U.set('tq',up?`${fmt(o.kgcm,2)} kg·cm`:'0');U.set('sf',up?`${fmt(32.7/Math.max(o.kgcm,1e-6),1)}×`:'leg unloaded');
+    U.out('sv',`${fmt(sv,1)}°`);U.out('M',`${fmt(o.M,1)} kg`);U.out('ms',`${fmt(o.m,1)} kg`);
+    noteEl.textContent=!up?'The load outweighs the frame: the leg carries nothing':o.on?'Figure 23 · the foot is down: 4.46 kg·cm in the report':'Lowering the leg: the curve is what holding it here would take'}
   function draw(){const {c,w,h}=fit(cv);(tab==='rope'?drawRope:drawServo)(c,w,h)}
-  U.seg('tab',v=>{tab=v;U.el('c-rope').style.display=v==='rope'?'':'none';host.querySelector('[data-k="r-rope"]').style.display=v==='rope'?'':'none';
-    U.el('c-servo').style.display=v==='servo'?'':'none';host.querySelector('[data-k="r-servo"]').style.display=v==='servo'?'':'none';draw()});
+  const sAt=t=>t<2.6?TRAVEL*ease(t/2.6):t<4.2?TRAVEL:t<6.8?TRAVEL*(1-ease((t-4.2)/2.6)):0;
+  const sloop=K.loop(cv,dt=>{if(tab!=='servo')return false;sph=(sph+dt)%7.8;sv=sAt(sph);U.setVal('sv',sv);draw()},false),sbtn=U.el('splay');
+  sloop.onstop=()=>{sbtn.textContent='Play'};
+  sbtn.addEventListener('click',()=>{if(sloop.playing){sloop.pause();sbtn.textContent='Play'}else{if(sv>=TRAVEL-.05)sph=0;sbtn.textContent='Pause';sloop.play()}});
+  let seen=false;
+  U.seg('tab',v=>{tab=v;const sh=(k,on)=>{(U.el(k)||host.querySelector(`[data-k="${k}"]`)).style.display=on?'':'none'};
+    sh('c-rope',v==='rope');sh('r-rope',v==='rope');sh('c-servo',v==='servo');sh('r-servo',v==='servo');U.el('b-servo').style.display=v==='servo'?'flex':'none';
+    if(v==='servo'&&!seen&&!K.reduce){seen=true;sph=0;sv=0;sbtn.textContent='Pause';sloop.play()}
+    if(v!=='servo'){sloop.pause();sbtn.textContent='Play'}draw()});
   U.on('R',()=>{const R=U.val('R'),l=U.el('l');l.max=R-25;if(+l.value>R-25)l.value=R-25;draw()});
+  U.on('sv',()=>{sloop.pause();sbtn.textContent='Play';sv=U.val('sv');draw()});
   ['l','m','M','ms'].forEach(k=>U.on(k,draw));
   K.redraw(draw);draw();
 };
@@ -1285,11 +1323,16 @@ D['quantum-bloch']=function(host,K){
    R_b = (C6/Ω)^(1/6). Pair dynamics in {|gg⟩, (|gr⟩+|rg⟩)/√2, |rr⟩};
    CZ gate: π on the control, 2π on the target, π on the control, solved
    exactly for the |11⟩ input in {|11⟩,|r1⟩,|1r⟩,|rr⟩}.
+   Phase circles: the same evolution drawn as a rotation, the y-z plane of
+   the Bloch sphere. One atom: |g⟩ ↔ |r⟩ at Ω. The pair: |gg⟩ ↔ |W⟩, at √2 Ω
+   when blockaded; leaking into |rr⟩ pulls it inside the circle. A full turn
+   returns the ground state with a minus sign (phase π).
    --------------------------------------------------------------------- */
 D['quantum-rydberg']=function(host,K){
   host.innerHTML=`<div class="demo">
     <div class="demo-top"><span class="label live">Live model</span>${seg('mode','Show',[['rabi','Two-atom Rabi'],['cz','CZ gate']],'rabi')}</div>
     <canvas data-k="sc" class="cv-chart" role="img" aria-label="Two atoms, their separation and the blockade radius"></canvas>
+    <canvas data-k="pc" class="cv-chart" role="img" aria-label="Phase circles: the state of one atom alone and of the pair, rotating between the ground and Rydberg states"></canvas>
     <canvas data-k="ch" class="cv-chart" role="img" aria-label="Chart"></canvas>
     <div class="legend" data-k="lg"></div>
     <div class="controls">${slider('R','Atom spacing R',2,15,0.1,5)}${slider('W','Rabi frequency Ω/2π',0.5,5,0.1,2)}</div>
@@ -1297,7 +1340,7 @@ D['quantum-rydberg']=function(host,K){
     <div data-k="rc" hidden>${readout([['ph','Entangling phase'],['lk','Leakage from |11⟩'],['tg','Gate time'],['bl2','Regime']])}
       <div style="overflow-x:auto;margin-top:10px"><table class="mini"><thead><tr><th>Input</th><th>|00⟩</th><th>|01⟩</th><th>|10⟩</th><th>|11⟩</th></tr></thead><tbody><tr><td>Phase picked up</td><td class="num">0</td><td class="num">π</td><td class="num">π</td><td class="num" data-k="p11">π</td></tr></tbody></table></div></div>
   </div>`;
-  const U=bind(host),sc=U.el('sc'),ch=U.el('ch');const C6=862690;let mode='rabi',tt=0;
+  const U=bind(host),sc=U.el('sc'),ch=U.el('ch'),pc=U.el('pc');const C6=862690;let mode='rabi',tt=0;
   const rb=f=>Math.pow(C6/f,1/6);
   function pair(f,V){const a=f/Math.SQRT2;return jacobi([[0,a,0],[a,0,a],[0,a,V]])}
   function probs(E,t){const [re,im]=evolve(E,[[1,0,0],[0,0,0]],TAU*t);return re.map((x,i)=>x*x+im[i]*im[i])}
@@ -1319,6 +1362,31 @@ D['quantum-rydberg']=function(host,K){
       const bx=Math.min(w-150,w*.62),by=10,bw=34,rows=[['control',[[0,'π'],[2,'π']]],['target',[[1,'2π']]]];
       rows.forEach(([nm,ps],j)=>{const y=by+j*22;txt(c,nm,bx-6,y+14,{align:'right'});line(c,[[bx,y+16],[bx+3*bw+6,y+16]],ln,1);ps.forEach(([i,l])=>{c.fillStyle=css('--soft');c.strokeStyle=ink;c.lineWidth=1;c.fillRect(bx+i*(bw+3),y+3,bw,13);c.strokeRect(bx+i*(bw+3),y+3,bw,13);txt(c,l,bx+i*(bw+3)+bw/2,y+13,{align:'center',color:ink,size:10})})})}}
   let E=null,TM=1;
+  // phase circles: the state as a point on the y-z circle of the Bloch sphere, ground at the bottom
+  const vec=(ar,ai,br,bi)=>[-2*(ar*bi-ai*br),ar*ar+ai*ai-br*br-bi*bi];
+  function phase(V){const {c,w,h}=fit(pc),f=U.val('W'),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),acc=css('--accent'),blue=css('--blue'),surf=css('--surface');
+    const nar=w<560,r=Math.min(h*(nar?.25:.29),w*(nar?.125:.15)),cy=h*(nar?.47:.48),t=tt%TM,n=Math.max(2,Math.round(180*t/TM)),reg=V>20*f?2:V>f?1:0;
+    const one=s=>{const q=Math.PI*f*s,a=Math.cos(q),b=-Math.sin(q);return{v:vec(a,0,0,b),a:[a,0],rr:0}};
+    const two=s=>{const [re,im]=evolve(E,[[1,0,0],[0,0,0]],TAU*s);return{v:vec(re[0],im[0],re[1],im[1]),a:[re[0],im[0]],rr:re[2]*re[2]+im[2]*im[2]}};
+    const turns=(fn)=>{let tot=0,prev=null;for(let i=0;i<=n;i++){const v=fn(t*i/n).v,ang=Math.atan2(v[0],v[1]);if(prev!==null){let d=ang-prev;while(d>Math.PI)d-=TAU;while(d<-Math.PI)d+=TAU;tot+=d}prev=ang}return tot/TAU};
+    const amp=a=>{const m=Math.hypot(a[0],a[1]),g=Math.atan2(a[1],a[0]);return Math.abs(Math.sin(g))<.2||m<.05?sgn(a[0],2):`${fmt(m,2)} ∠ ${fmt(g/Math.PI,2)}π`};
+    const panel=(cx,fn,title,lo,hi,col)=>{
+      c.strokeStyle=ln;c.lineWidth=1.2;c.beginPath();c.arc(cx,cy,r,0,TAU);c.stroke();line(c,[[cx,cy-r],[cx,cy+r]],ln,1,[2,3]);
+      txt(c,title,cx,cy-r-(nar?18:24),{align:'center',color:ink,weight:500,size:nar?10.5:11.5});
+      txt(c,lo,cx,cy+r+14,{align:'center',size:10.5,color:ink});txt(c,hi,cx,cy-r-5,{align:'center',size:10.5,color:acc});
+      txt(c,'0',cx-10,cy+r-6,{align:'right',size:9.5});txt(c,'π',cx-8,cy-r+14,{align:'right',size:9.5});
+      // the path so far, spiralling out a little each period so the turns stay apart
+      const pts=[];for(let i=0;i<=n;i++){const s=t*i/n,v=fn(s).v,k=r*(1+.05*s*f);pts.push([cx+k*v[0],cy+k*v[1]])}
+      c.save();c.globalAlpha=.55;line(c,pts,col,1.6);c.restore();
+      const o=fn(t),p=[cx+r*o.v[0],cy+r*o.v[1]];arrow(c,cx,cy,p[0],p[1],ink,2,8);dot(c,p[0],p[1],5.5,col,surf,2);dot(c,cx,cy,2.5,ink);
+      const tn=turns(fn),y2=cy+r+(nar?28:32);
+      txt(c,nar?`${fmt(tn,2)} turns · ${amp(o.a)}`:`${fmt(tn,2)} turns · ground amplitude ${amp(o.a)}`,cx,y2,{align:'center',size:nar?10:10.5,color:ink});
+      if(o.rr>.03)txt(c,`both excited |rr⟩ ${fmt(o.rr*100,0)}%`,cx,y2+14,{align:'center',size:10,color:css('--warn')});
+      else if(!nar)txt(c,tn>=1?'each full turn: back to the ground state × (−1)':'a full turn = 2π pulse',cx,y2+14,{align:'center',size:10})};
+    panel(w*.27,one,nar?'one atom alone':'one atom alone · Ω','|g⟩','|r⟩',mut);
+    panel(w*.73,two,reg===2?(nar?'pair, blockaded':'the pair, blockaded · √2 Ω'):reg===1?(nar?'pair, partly blocked':'the pair, partly blockaded'):(nar?'pair, independent':'the pair, not blockaded'),'|gg⟩','|W⟩',acc);
+    const mid=reg===2?['√2 ×','faster']:reg===1?['faster,','leaky']:['no','link'],mo={align:'center',size:nar?10:11,color:reg===2?css('--accent-ink'):mut,weight:600};
+    if(nar){txt(c,mid[0],w*.5,cy-3,mo);txt(c,mid[1],w*.5,cy+11,mo)}else txt(c,mid.join(' '),w*.5,cy+4,mo)}
   function rabiChart(){const {c,w,h}=fit(ch),f=U.val('W');TM=3/f;const P=plot(c,w,h,{x:[0,TM],y:[0,1],xt:ticks(0,TM,6),yt:[0,.5,1],xf:v=>fmt(v,v<1?2:1),yf:v=>v.toFixed(1),xl:'time (µs)',yl:'probability'});
     const S=[[],[],[]];for(let i=0;i<=300;i++){const t=TM*i/300,p=probs(E,t);for(let j=0;j<3;j++)S[j].push([P.X(t),P.Y(p[j])])}
     P.clip(()=>{line(c,S[0],css('--muted'),2);line(c,S[1],css('--accent'),2.2);line(c,S[2],css('--blue'),2.2)});
@@ -1330,12 +1398,12 @@ D['quantum-rydberg']=function(host,K){
     const x=P.X(R),o=cz(f,C6/R**6);line(c,[[x,P.y1],[x,P.y0]],css('--ink'),1);dot(c,x,P.Y(Math.abs(o.ph)/Math.PI),4.5,css('--accent'),css('--surface'));return o}
   function draw(){const R=U.val('R'),f=U.val('W'),V=C6/R**6,Rb=rb(f);U.out('R',`${fmt(R,1)} µm`);U.out('W',`${fmt(f,1)} MHz`);
     const reg=V>20*f?'blockaded':V>f?'partly blockaded':'independent atoms';
-    if(mode==='rabi'){E=pair(f,V);const p=rabiChart();scene(p[1]/2+p[2]);
+    if(mode==='rabi'){E=pair(f,V);const p=rabiChart();scene(p[1]/2+p[2]);phase(V);
       U.set('V',V>=1e4?`${(V/1e3).toFixed(0)} GHz`:`${fmt(V,V<10?2:0)} MHz`);U.set('Rb',`${fmt(Rb,2)} µm`);U.set('f',V>20*f?`√2 · Ω = ${fmt(Math.SQRT2*f,2)} MHz`:V<f/20?`Ω = ${fmt(f,2)} MHz each`:'mixed');U.set('bl',reg)}
     else{scene(0);const o=czChart();U.set('ph',`${fmt(Math.abs(o.ph)/Math.PI,3)} π`);U.set('lk',`${fmt((1-o.pop)*100,1)}%`);U.set('tg',`${fmt(2/f,2)} µs`);U.set('bl2',reg);
       U.el('p11').textContent=`${fmt(o.ph/Math.PI,2)} π`}}
   const loop=K.loop(sc,dt=>{if(mode!=='rabi')return false;tt=(tt+dt*TM/4.5)%TM;draw()});
-  U.seg('mode',m=>{mode=m;U.el('rr').hidden=m!=='rabi';U.el('rc').hidden=m!=='cz';U.el('lg').innerHTML=m==='rabi'?legR:legC;if(m==='rabi'&&!K.reduce)loop.play();draw()});
+  U.seg('mode',m=>{mode=m;U.el('rr').hidden=m!=='rabi';pc.style.display=m==='rabi'?'':'none';U.el('rc').hidden=m!=='cz';U.el('lg').innerHTML=m==='rabi'?legR:legC;if(m==='rabi'&&!K.reduce)loop.play();draw()});
   U.on('R',draw);U.on('W',()=>{tt=0;draw()});U.el('lg').innerHTML=legR;
   K.redraw(draw);draw();
 };
@@ -1363,9 +1431,10 @@ D['quantum-cnot']=function(host,K){
       ${slider('t','Through the sequence',0,6,0.01,0)}
     </div>
     <div class="btnrow"><button class="btn primary" type="button" data-k="play">Play</button><button class="btn" type="button" data-k="back">Back to start</button></div>
-    <div style="overflow-x:auto;margin-top:12px"><table class="mini" data-k="tt"></table></div>
+    <canvas data-k="tv" class="cv-truth" style="margin-top:14px" role="img" aria-label="What the sequence does to each input, with the blockade on and off"></canvas>
+    <div class="sr-only" data-k="tt"></div>
   </div>`;
-  const U=bind(host),circ=U.el('circ'),sc=U.el('sc');
+  const U=bind(host),circ=U.el('circ'),sc=U.el('sc'),tv=U.el('tv');
   const STEPS=[
     {k:'g',on:'t',lab:'H',say:'Hadamard on the target, one of the gates in Model 1: |0⟩ becomes |+⟩ and |1⟩ becomes |−⟩.'},
     {k:'p',on:'c',th:Math.PI,lab:'π',say:'π pulse on the control. If the control is in |1⟩, the laser lifts it to the Rydberg state |r⟩.'},
@@ -1395,9 +1464,28 @@ D['quantum-cnot']=function(host,K){
   const lab=['0','1','r'],KET=j=>`|${j>>1}${j&1}⟩`;
   function result(j,b){const f=chain(j,b)[6];let best=0,bi=0;for(let q=0;q<4;q++){const v=f[idx(q>>1,q&1)],m=v[0]*v[0]+v[1]*v[1];if(m>best){best=m;bi=q}}
     const v=f[idx(bi>>1,bi&1)];return{to:bi,sign:v[0]<0?'−':''}}
-  function table(){const rows=[0,1,2,3].map(j=>{const r=result(j,block);return`<td>${r.sign}${KET(r.to)}</td>`}).join('');
-    const ok=block?'CNOT: the target flips when the control is |1⟩.':'Nothing happens: without the blockade the atoms never notice each other.';
-    U.el('tt').innerHTML=`<thead><tr><th>Input</th>${[0,1,2,3].map(j=>`<th>${KET(j)}</th>`).join('')}</tr></thead><tbody><tr><td>Output</td>${rows}</tr><tr><td colspan="5" style="text-align:left">${ok}</td></tr></tbody>`}
+  // both settings side by side: rows are inputs, the filled cell is where each one ends up
+  function drawTruth(){const {c,w,h}=fit(tv),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),acc=css('--accent'),blue=css('--blue'),surf=css('--surface'),soft=css('--soft');
+    const nar=w<560,gap=nar?14:44,gw=(w-gap)/2,lab=nar?36:52,top=nar?40:46,foot=nar?30:36,cell=Math.min((gw-lab-4)/4,(h-top-foot-16)/4);
+    [[true,nar?'Blockade on':'Blockade on · atoms 4 µm apart',nar?'target flips: CNOT':'The target flips when the control is |1⟩: a CNOT'],
+     [false,nar?'Blockade off':'Blockade off · atoms far apart',nar?'nothing changes':'Every input comes back as it went in']].forEach(([b,title,say],g)=>{
+      const gx=g*(gw+gap),x0=gx+lab+(gw-lab-4*cell)/2,y0=top+14,cur=b===block;
+      if(cur){c.save();c.fillStyle=soft;c.fillRect(gx,0,gw,h);c.restore()}
+      txt(c,title,gx+gw/2,16,{align:'center',color:b?css('--accent-ink'):ink,weight:600,size:nar?11:12});
+      txt(c,cur?'current setting':'',gx+gw/2,30,{align:'center',size:9.5});
+      for(let q=0;q<4;q++)txt(c,KET(q),x0+cell*(q+.5),y0-4,{align:'center',size:nar?9.5:10.5,color:mut});
+      txt(c,nar?'out →':'output →',x0+4*cell,y0-(nar?16:18),{align:'right',size:9.5});
+      for(let j=0;j<4;j++){const y=y0+j*cell,r=result(j,b),moved=r.to!==j;
+        txt(c,KET(j),x0-6,y+cell/2+4,{align:'right',size:nar?9.5:10.5,color:j===inp?ink:mut,weight:j===inp?600:400});
+        for(let q=0;q<4;q++){c.strokeStyle=ln;c.lineWidth=1;c.strokeRect(x0+q*cell+.5,y+.5,cell-1,cell-1)}
+        const cx=x0+r.to*cell,pad=Math.max(3,cell*.14);c.fillStyle=moved?acc:blue;c.globalAlpha=j===inp?1:.75;c.fillRect(cx+pad,y+pad,cell-2*pad,cell-2*pad);c.globalAlpha=1;
+        if(r.sign)txt(c,'−',cx+cell/2,y+cell/2+4,{align:'center',color:surf,weight:700,size:12});
+        if(moved&&!nar)arrow(c,x0+j*cell+cell/2,y+cell/2,cx+(r.to>j?pad:cell-pad),y+cell/2,acc,1.5,6);
+        if(j===inp){c.strokeStyle=ink;c.lineWidth=2;c.strokeRect(x0-1,y+1,4*cell+2,cell-2)}}
+      txt(c,nar?'in ↓':'input ↓',x0-6,y0-(nar?16:18),{align:'right',size:9.5});
+      txt(c,say,gx+gw/2,y0+4*cell+(nar?16:22),{align:'center',size:nar?10:11,color:b?css('--accent-ink'):ink,weight:500})});
+    }
+  function table(){U.el('tt').textContent=[true,false].map(b=>`Blockade ${b?'on':'off'}: `+[0,1,2,3].map(j=>{const r=result(j,b);return`${KET(j)} → ${r.sign}${KET(r.to)}`}).join(', ')).join('. ')}
   function recompute(){S=chain(inp,block);table();draw()}
   // ---- drawing ----
   function drawCirc(){const {c,w,h}=fit(circ),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),acc=css('--accent'),soft=css('--soft'),surf=css('--surface'),blue=css('--blue');
@@ -1443,7 +1531,7 @@ D['quantum-cnot']=function(host,K){
       if(Math.abs(v)>.05)txt(c,v<0?'−':'+',x,v<0?y1+12:y1-4,{align:'center',color:v<0?acc:blue,size:11,weight:600})});
     const x=bx0+bwid*4.5,bw2=bwid*.5;c.fillStyle=soft;c.strokeStyle=acc;c.lineWidth=1;c.fillRect(x-bw2/2,by-pr*bhh,bw2,pr*bhh);if(pr>.01)c.strokeRect(x-bw2/2,by-pr*bhh,bw2,pr*bhh);
     txt(c,nar?'in |r⟩':'in Rydberg',x,yb,{align:'center',color:acc,size:nar?10:11});txt(c,nar?'(prob.)':'(probability)',x,yb-12,{align:'center',size:9})}
-  function draw(){drawCirc();drawScene();const k=Math.min(5,Math.floor(T));
+  function draw(){drawCirc();drawScene();drawTruth();const k=Math.min(5,Math.floor(T));
     U.el('st').textContent=T<=0?'start':T>=6?'done':`step ${k+1} of 6`;U.out('t',T>=6?'done':`step ${Math.min(6,Math.floor(T)+1)}`);
     let say=T<=0?`Start in ${KET(inp)}: control ${inp>>1}, target ${inp&1}. Press Play.`:T>=6?(()=>{const r=result(inp,block);return block?`Result: ${KET(inp)} → ${r.sign}${KET(r.to)}. ${(inp>>1)?'The control was |1⟩, so the target flipped.':'The control was |0⟩, so the target stayed.'}`:`Result: ${KET(inp)} → ${r.sign}${KET(r.to)}. Without the blockade the target never sees the control, and the whole sequence cancels out.`})():STEPS[k].say;
     U.el('say').textContent=say}
