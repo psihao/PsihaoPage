@@ -342,9 +342,12 @@ D['gap-cross']=function(host,K){
    against the TD8135 servo's 32.7 kg·cm. The linkage is drawn from
    Figure 23 with the report's angles and moved as a four-bar: frame A-S,
    servo horn S-H 27 mm, rod H-B 107 mm, leg A-B 34 mm with the foot fixed
-   to it. At each horn angle the torque to hold the foot down follows from
-   moments about A: F_rod = F_link (x_F - x_A) / d, T = F_rod x 27 mm x sin(H).
-   The stowed horn angle (30° before Figure 23) is this model's estimate.
+   to it. The animation starts where Figure 23 does, with the foot touching
+   the table, and the servo keeps turning counterclockwise: the foot pushes
+   down and the frame pivots up about the wheel axle (the wheel stays on the
+   table). The foot carries F_link throughout, and virtual work gives the
+   servo torque, T = F_link x (how far the foot pushes down per radian of
+   horn); it falls to zero where the lift peaks, with the leg nearly straight.
    --------------------------------------------------------------------- */
 D['gap-check']=function(host,K){
   host.innerHTML=`<div class="demo">
@@ -352,10 +355,10 @@ D['gap-check']=function(host,K){
     ${seg('tab','Check',[['rope','Rope and winch'],['servo','Servo leg']],'rope')}
     <canvas data-k="cv" class="cv-wide cv-check" role="img" aria-label="The report's rope-tension and servo-torque checks, drawn live"></canvas>
     <div class="controls" data-k="c-rope">${slider('l','Load position l (rear rope)',25,681,1,353)}${slider('R','Rope length R',690,780,1,706)}${slider('m','Load m',.5,3,.1,1.7)}</div>
-    <div class="controls" data-k="c-servo" style="display:none">${slider('sv','Servo turned from stowed',0,30.2,.1,30.2)}${slider('M','Vehicle mass M',2,4,.1,2.8)}${slider('ms','Load m',0,2.6,.1,1.7)}</div>
-    <div class="btnrow" data-k="b-servo" style="display:none;margin-top:10px"><button class="btn primary" type="button" data-k="splay">Play</button><span class="note">The servo lowers the leg, holds, and lifts it again.</span></div>
+    <div class="controls" data-k="c-servo" style="display:none">${slider('sv','Servo turned since the foot touched',0,30,.1,0)}${slider('M','Vehicle mass M',2,4,.1,2.8)}${slider('ms','Load m',0,2.6,.1,1.7)}</div>
+    <div class="btnrow" data-k="b-servo" style="display:none;margin-top:10px"><button class="btn primary" type="button" data-k="splay">Play</button><span class="note">From the moment the foot touches: the servo keeps turning and props the frame up.</span></div>
     <div data-k="r-rope">${readout([['t1','T1 rear rope'],['t2','T2 front rope'],['th','Angle θ'],['pk','Peak on the run'],['wq','Worm gear, of 11'],['sh','Rod shear']])}</div>
-    <div data-k="r-servo" style="display:none">${readout([['m1','½Mg · l3'],['m2','mg · l4'],['fl','F_link at the foot'],['fr','F_rod, this angle'],['tq','Servo torque, of 32.7'],['sf','Safety factor']])}</div>
+    <div data-k="r-servo" style="display:none">${readout([['m1','½Mg · l3'],['m2','mg · l4'],['fl','F_link at the foot'],['ti','Frame lifted by'],['fr','F_rod, this angle'],['tq','Servo torque, of 32.7'],['sf','Safety factor']])}</div>
   </div>`;
   const U=bind(host),cv=U.el('cv'),noteEl=U.el('note'),G=9.81,D0=683,DEG=Math.PI/180;
   let tab='rope';
@@ -415,70 +418,78 @@ D['gap-check']=function(host,K){
   // Figure 23 in mm about the wheel center; x outward (servo side), y up
   const LK=(()=>{const B=[-62,12],dir=a=>[Math.cos(a*DEG),Math.sin(a*DEG)],H=[B[0]+107*dir(25.7)[0],B[1]+107*dir(25.7)[1]];
     const S=[H[0]+27*dir(290.2)[0],H[1]+27*dir(290.2)[1]],A=[B[0]+34*dir(142.7)[0],B[1]+34*dir(142.7)[1]];
-    return{A,S,psi0:Math.atan2(H[1]-S[1],H[0]-S[0])/DEG,dF:-90.3-Math.atan2(B[1]-A[1],B[0]-A[0])/DEG}})();
-  const TRAVEL=30.2,PS0=LK.psi0-TRAVEL;
-  // linkage pose for a horn turned sv degrees from stowed
-  function kin(sv){const {A,S}=LK,ps=(PS0+sv)*DEG,H=[S[0]+27*Math.cos(ps),S[1]+27*Math.sin(ps)];
+    const F=[B[0]+27.5*dir(-90.3)[0],B[1]+27.5*dir(-90.3)[1]];
+    return{A,S,psi0:Math.atan2(H[1]-S[1],H[0]-S[0])/DEG,dF:-90.3-Math.atan2(B[1]-A[1],B[0]-A[0])/DEG,Fy0:F[1]}})();
+  // the horn angle where the foot touches is Figure 23's; sv counts on from there
+  function kin(sv){const {A,S}=LK,ps=(LK.psi0+sv)*DEG,H=[S[0]+27*Math.cos(ps),S[1]+27*Math.sin(ps)];
     const dx=H[0]-A[0],dy=H[1]-A[1],d=Math.hypot(dx,dy),a=(34*34-107*107+d*d)/(2*d),hh=Math.sqrt(Math.max(0,34*34-a*a));
     const B=[A[0]+(a*dx+hh*dy)/d,A[1]+(a*dy-hh*dx)/d],fa=Math.atan2(B[1]-A[1],B[0]-A[0])+LK.dF*DEG,F=[B[0]+27.5*Math.cos(fa),B[1]+27.5*Math.sin(fa)];
-    const rod=Math.atan2(H[1]-B[1],H[0]-B[0]),dist=Math.abs((B[0]-A[0])*Math.sin(rod)-(B[1]-A[1])*Math.cos(rod));
-    const gap=(p,q)=>{let x=Math.abs(p-q)/DEG%360;return x>180?360-x:x};
-    const angH=gap(rod+Math.PI,Math.atan2(S[1]-H[1],S[0]-H[0])),angB=gap(rod,Math.atan2(A[1]-B[1],A[0]-B[0]));
-    const rodN=(F[0]-A[0])/dist;   // rod force per newton under the foot (moments about A)
-    return{H,B,F,rod,angH,angB,rodN,tqN:rodN*27*Math.sin(angH*DEG)/(G*10)}}   // kg·cm per newton
-  const KS=Array.from({length:61},(_,i)=>{const sv=TRAVEL*i/60;return Object.assign({sv},kin(sv))});
-  let sv=TRAVEL,sph=0;
-  function servo(){const M=U.val('M'),m=U.val('ms'),m1=.5*M*G*.223,m2=m*G*.120,Fl=(m1-m2)/.0585,k=kin(sv),on=sv>=TRAVEL-.05;
-    return{M,m,m1,m2,Fl,k,on,Fr:Fl*k.rodN,kgcm:Math.max(0,Fl)*k.tqN}}
+    const rod=Math.atan2(H[1]-B[1],H[0]-B[0]),gap=(p,q)=>{let x=Math.abs(p-q)/DEG%360;return x>180?360-x:x};
+    return{H,B,F,rod,angH:gap(rod+Math.PI,Math.atan2(S[1]-H[1],S[0]-H[0])),angB:gap(rod,Math.atan2(A[1]-B[1],A[0]-B[0]))}}
+  // frame tilt about the wheel axle (negative = the leg side rises) that keeps the 5 mm foot on the table, 20.5 mm below the axle
+  const FY=LK.Fy0;
+  function tilt(F){let ph=0;for(let i=0;i<20;i++){const f=F[0]*Math.sin(ph)+F[1]*Math.cos(ph)-FY,df=F[0]*Math.cos(ph)-F[1]*Math.sin(ph);ph-=f/df}return ph}
+  function pose(sv){const k=kin(sv),ph=tilt(k.F),e=.01,a=kin(sv-e).F,b=kin(sv+e).F,dX=(b[0]-a[0])/(2*e*DEG),dY=(b[1]-a[1])/(2*e*DEG);
+    // mm the foot pushes down per radian of horn, with the frame held at this tilt
+    return Object.assign(k,{ph,push:-(dX*Math.sin(ph)+dY*Math.cos(ph))})}
+  let LIFT=0;{let best=0;for(let v=0;v<=60;v+=.05){const q=-tilt(kin(v).F);if(q>best){best=q;LIFT=v}}}
+  LIFT=Math.round(LIFT*10)/10;{const el=U.el('sv');el.max=LIFT}
+  const KS=Array.from({length:61},(_,i)=>{const sv=LIFT*i/60;return Object.assign({sv},pose(sv))});
+  let sv=0,sph=0;
+  function servo(){const M=U.val('M'),m=U.val('ms'),m1=.5*M*G*.223,m2=m*G*.120,Fl=(m1-m2)/.0585,k=pose(sv),T=Math.max(0,Fl)*k.push/(G*10);
+    return{M,m,m1,m2,Fl,k,kgcm:T,Fr:T*G*10/(27*Math.sin(k.angH*DEG))}}
   function drawServo(c,w,h){const o=servo(),k=o.k,ink=css('--ink'),mut=css('--muted'),acc=css('--accent'),blue=css('--blue'),good=css('--good'),warn=css('--warn'),surf=css('--surface'),soft=css('--soft'),ln=css('--line');
     const nar=w<560,L=nar?{x:0,y:0,w,h:h*.5}:{x:0,y:0,w:w*.5,h},B=nar?{x:0,y:h*.52,w,h:h*.48}:{x:w*.52,y:0,w:w*.48,h};
-    const up=o.Fl>0;
-    // left: the linkage of Figure 23, moving
-    {const sc=Math.min((L.w-24)/192,(L.h-(nar?46:66))/86),ox=L.x+(L.w-192*sc)/2+120*sc,gy=L.y+L.h-(nar?34:62),oy=gy-20.5*sc,P=p=>[ox+p[0]*sc,oy-p[1]*sc],{A,S}=LK;
+    const up=o.Fl>0,ph=k.ph,cs=Math.cos(ph),sn=Math.sin(ph);
+    // left: the linkage of Figure 23 on the table; the frame turns about the wheel axle as the foot pushes
+    {const sc=Math.min((L.w-24)/192,(L.h-(nar?46:66))/92),ox=L.x+(L.w-192*sc)/2+120*sc,gy=L.y+L.h-(nar?34:62),oy=gy-20.5*sc,
+      R=p=>[p[0]*cs-p[1]*sn,p[0]*sn+p[1]*cs],P=p=>{const q=R(p);return[ox+q[0]*sc,oy-q[1]*sc]},{A,S}=LK;
       c.save();c.setLineDash([10,3,2,3]);line(c,[[L.x+8,gy],[L.x+L.w-8,gy]],mut,1);c.restore();
-      const rr=(x0,x1,y0,y1,fill)=>{const a=P([x0,y1]),b=P([x1,y0]);c.fillStyle=fill;c.fillRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1])};
+      const rr=(x0,x1,y0,y1,fill)=>{const q=[P([x0,y0]),P([x1,y0]),P([x1,y1]),P([x0,y1])];c.beginPath();q.forEach((p,i)=>i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]));c.closePath();c.fillStyle=fill;c.fill();c.strokeStyle=ink;c.lineWidth=1;c.stroke()};
+      // where the frame sat when the foot touched
+      if(Math.abs(ph)>.002){c.save();c.globalAlpha=.35;c.setLineDash([3,3]);c.strokeStyle=mut;c.lineWidth=1;const a=[ox-113*sc,oy-20.7*sc],b=[ox+58.6*sc,oy-10*sc];c.strokeRect(a[0],a[1],b[0]-a[0],b[1]-a[1]);c.restore()}
       rr(-113,58.6,10,20.7,surf);rr(A[0]-7,A[0]+7,20.7,A[1],soft);rr(10,50,20.7,41.4,blue);
-      txt(c,'servo',P([25,30])[0],P([25,30])[1]+4,{align:'center',size:10,color:surf});
+      {const q=P([25,30]);txt(c,'servo',q[0],q[1]+4,{align:'center',size:10,color:surf})}
       const wc=P([0,0]);dot(c,wc[0],wc[1],20.5*sc,'#20272e',ink,1);dot(c,wc[0],wc[1],3,'#8b959e');
-      // where the foot travels
-      line(c,KS.map(q=>P(q.F)),ln,1.5,[3,3]);
       const pA=P(A),pB=P(k.B),pH=P(k.H),pS=P(S),pF=P(k.F);
       line(c,[pA,pB],ink,5);line(c,[pB,pF],ink,5);line(c,[pB,pH],mut,3);line(c,[pS,pH],acc,5);
       dot(c,pA[0],pA[1],4,surf,ink,1.5);dot(c,pB[0],pB[1],3.5,ink);dot(c,pH[0],pH[1],3,ink);dot(c,pS[0],pS[1],4.5,surf,acc,2);dot(c,pF[0],pF[1],5*sc,surf,ink,1.5);
       txt(c,'leg',(pB[0]+pF[0])/2+8,(pB[1]+pF[1])/2+4,{size:10});txt(c,'rod 107',(pB[0]+pH[0])/2-4,(pB[1]+pH[1])/2-8,{align:'center',size:10});
       txt(c,'horn',pH[0]+8,pH[1]-6,{size:10,color:css('--accent-ink')});
+      // the horn keeps turning counterclockwise
+      {const a0=-(LK.psi0+sv)*DEG-ph+Math.PI,rr=13,e=a0-.7;c.save();c.strokeStyle=acc;c.lineWidth=1.6;c.beginPath();c.arc(pS[0],pS[1],rr,a0+.7,e,true);c.stroke();c.restore();
+        const tip=[pS[0]+rr*Math.cos(e),pS[1]+rr*Math.sin(e)],tg=[Math.sin(e),-Math.cos(e)];arrow(c,tip[0]-tg[0]*5,tip[1]-tg[1]*5,tip[0]+tg[0]*3,tip[1]+tg[1]*3,acc,1.6,6)}
       // the report's two angles, live
-      const arcAt=(p,a0,a1,col)=>{c.save();c.strokeStyle=col;c.lineWidth=1;c.beginPath();let d=a1-a0;while(d>Math.PI)d-=TAU;while(d<-Math.PI)d+=TAU;c.arc(p[0],p[1],13,-a0,-(a0+d),d>0);c.stroke();c.restore()};
-      arcAt(pB,k.rod,Math.atan2(A[1]-k.B[1],A[0]-k.B[0]),mut);txt(c,`${fmt(k.angB,0)}°`,pB[0]-4,pB[1]-17,{align:'center',size:10,color:mut});
-      arcAt(pH,k.rod+Math.PI,Math.atan2(S[1]-k.H[1],S[0]-k.H[0]),mut);txt(c,`${fmt(k.angH,1)}°`,pH[0]-22,pH[1]+16,{align:'center',size:10,color:mut});
-      // torque the servo must give at this angle
-      c.save();c.strokeStyle=blue;c.lineWidth=2;c.beginPath();c.arc(pS[0],pS[1],15,-.4,2.2);c.stroke();c.restore();
-      txt(c,up?`${fmt(o.kgcm,2)} kg·cm`:'no load',pS[0],P([0,10])[1]+14,{align:'center',size:10.5,color:blue,weight:500});
-      if(o.on&&up){const fb=[pF[0],pF[1]+5*sc],len=clamp(o.Fl*1.2,14,(nar?30:42));arrow(c,fb[0],fb[1]+len+2,fb[0],fb[1]+2,good,2.2,8);
-        txt(c,`F_link ${fmt(o.Fl,1)} N`,fb[0]-8,fb[1]+len*.7,{align:'right',size:10.5,color:good,weight:500})}
-      else txt(c,o.on?'foot down, unloaded':'foot in the air',pF[0]-10,pF[1]+4,{align:'right',size:10.5,color:ink});
+      const arcAt=(p,a0,a1)=>{c.save();c.strokeStyle=mut;c.lineWidth=1;c.beginPath();let d=a1-a0;while(d>Math.PI)d-=TAU;while(d<-Math.PI)d+=TAU;c.arc(p[0],p[1],13,-a0-ph,-(a0+d)-ph,d>0);c.stroke();c.restore()};
+      arcAt(pB,k.rod,Math.atan2(A[1]-k.B[1],A[0]-k.B[0]));txt(c,`${fmt(k.angB,0)}°`,pB[0]-4,pB[1]-17,{align:'center',size:10,color:mut});
+      arcAt(pH,k.rod+Math.PI,Math.atan2(S[1]-k.H[1],S[0]-k.H[0]));txt(c,`${fmt(k.angH,1)}°`,pH[0]-22,pH[1]+16,{align:'center',size:10,color:mut});
+      txt(c,up?`${fmt(o.kgcm,2)} kg·cm`:'no load',pS[0],P([43,10])[1]+16,{align:'center',size:10.5,color:blue,weight:500});
+      if(up){const fb=[pF[0],gy],len=clamp(o.Fl*1.2,14,(nar?30:42));arrow(c,fb[0],fb[1]+len+2,fb[0],fb[1]+2,good,2.2,8);
+        txt(c,`F_link ${fmt(o.Fl,1)} N`,fb[0]+8,fb[1]+len*.7,{size:10.5,color:good,weight:500})}
+      txt(c,Math.abs(ph)>.002?`frame lifted ${fmt(-ph/DEG,1)}°`:'foot just touching the table',L.x+8,L.y+16,{size:10.5,color:ink,weight:500});
       if(!nar)txt(c,`F_link = (½Mg·l3 − mg·l4) / l5 = (${fmt(o.m1,2)} − ${fmt(o.m2,2)}) / 0.0585 = ${fmt(o.Fl,1)} N`,L.x+L.w/2,L.y+L.h-8,{align:'center',size:10.5})}
-    // right: torque against servo angle
-    {const curve=KS.map(q=>[q.sv,Math.max(0,o.Fl)*q.tqN]),top=Math.max(...curve.map(q=>q[1])),yMax=Math.max(40,Math.ceil(top*1.12/10)*10);
+    // right: servo torque and frame lift against how far the servo has turned since contact
+    {const curve=KS.map(q=>[q.sv,Math.max(0,o.Fl)*q.push/(G*10),-q.ph/DEG]),top=Math.max(...curve.map(q=>q[1])),yMax=Math.max(2,Math.ceil(top*1.25)),tMax=5;
       c.save();c.translate(B.x,B.y);
-      const p=plot(c,B.w,B.h,{x:[0,TRAVEL],y:[0,yMax],xt:[0,10,20,30],yt:ticks(0,yMax,nar?4:5),xf:v=>v+'°',xl:'servo turned from stowed',yl:'torque to hold the leg (kg·cm)',pad:[38,12,22,34]}),X=p.X,Y=p.Y;
-      c.save();c.fillStyle=warn;c.globalAlpha=.08;c.fillRect(p.x0,p.y1,p.x1-p.x0,Y(32.7)-p.y1);c.restore();
-      line(c,[[p.x0,Y(32.7)],[p.x1,Y(32.7)]],warn,1.5,[6,4]);txt(c,'servo limit 32.7',p.x1-4,Y(32.7)-6,{align:'right',size:10.5,color:warn,weight:500});
-      p.clip(()=>line(c,curve.map(q=>[X(q[0]),Y(q[1])]),blue,2.4));
-      const rp=curve[curve.length-1];dot(c,X(rp[0]),Y(rp[1]),3.5,surf,ink,1.5);
-      txt(c,nar?'Figure 23':'Figure 23 pose',X(rp[0])-6,Y(rp[1])-12,{align:'right',size:10.5,color:ink});
+      const p=plot(c,B.w,B.h,{x:[0,LIFT],y:[0,yMax],xt:[0,10,20,30].filter(v=>v<=LIFT+.5),yt:ticks(0,yMax,nar?4:5),xf:v=>v+'°',xl:'servo turned since the foot touched',yl:'servo torque (kg·cm)',pad:[34,34,22,34]}),X=p.X,Y=p.Y,TY=t=>Y(yMax*t/tMax);
+      [0,1,2,3,4,5].forEach(t=>txt(c,t+'°',p.x1+6,TY(t)+4,{size:10,color:good}));
+      p.clip(()=>{line(c,curve.map(q=>[X(q[0]),TY(q[2])]),good,1.6,[5,4]);line(c,curve.map(q=>[X(q[0]),Y(q[1])]),blue,2.4)});
+      txt(c,nar?'torque':'servo torque',X(LIFT*.2)+6,Y(curve[Math.round(60*.2)][1])-8,{size:10.5,color:blue,weight:500});
+      txt(c,nar?'lift':'frame lifted (right axis)',X(LIFT*.55),TY(curve[33][2])+16,{align:'center',size:10.5,color:good});
+      txt(c,nar?`limit 32.7 kg·cm${up&&top>0?` (${fmt(32.7/top,0)}×)`:''}`:`servo limit 32.7 kg·cm, ${up&&top>0?fmt(32.7/top,0)+'× the peak':'far above'}`,p.x0+(p.x1-p.x0)*.3,p.y0-8,{size:10,color:warn});
+      dot(c,X(0),Y(curve[0][1]),3.5,surf,ink,1.5);txt(c,nar?'Figure 23':'touch, Figure 23',X(0)+8,Y(curve[0][1])-4,{size:10.5,color:ink});
       const xs=X(sv),ys=Y(o.kgcm);c.save();c.strokeStyle=mut;c.lineWidth=1;c.setLineDash([2,3]);c.beginPath();c.moveTo(xs,p.y1);c.lineTo(xs,p.y0);c.stroke();c.restore();
-      dot(c,xs,ys,5,acc,surf,2);if(sv<TRAVEL-1)txt(c,`${fmt(o.kgcm,1)}`,xs-7,ys+17,{align:'right',size:10.5,color:css('--accent-ink'),weight:600});
+      dot(c,xs,TY(-ph/DEG),3.5,good,surf,1.5);dot(c,xs,ys,5,acc,surf,2);
       c.restore()}
-    U.set('m1',`${fmt(o.m1,2)} N·m`);U.set('m2',`${fmt(o.m2,2)} N·m`);U.set('fl',`${fmt(o.Fl,1)} N`);U.set('fr',up?`${fmt(o.Fr,1)} N`:'–');
-    U.set('tq',up?`${fmt(o.kgcm,2)} kg·cm`:'0');U.set('sf',up?`${fmt(32.7/Math.max(o.kgcm,1e-6),1)}×`:'leg unloaded');
+    U.set('m1',`${fmt(o.m1,2)} N·m`);U.set('m2',`${fmt(o.m2,2)} N·m`);U.set('fl',`${fmt(o.Fl,1)} N`);U.set('ti',`${fmt(-ph/DEG,1)}°`);U.set('fr',up?`${fmt(o.Fr,1)} N`:'–');
+    U.set('tq',up?`${fmt(o.kgcm,2)} kg·cm`:'0');U.set('sf',up?(o.kgcm>.05?`${fmt(32.7/o.kgcm,1)}×`:'pivot takes it'):'leg unloaded');
     U.out('sv',`${fmt(sv,1)}°`);U.out('M',`${fmt(o.M,1)} kg`);U.out('ms',`${fmt(o.m,1)} kg`);
-    noteEl.textContent=!up?'The load outweighs the frame: the leg carries nothing':o.on?'Figure 23 · the foot is down: 4.46 kg·cm in the report':'Lowering the leg: the curve is what holding it here would take'}
+    noteEl.textContent=!up?'The load outweighs the frame: the leg carries nothing':sv<.05?'Figure 23 · the foot touches: 4.46 kg·cm in the report':sv>LIFT-.3?'Fully up: the foot sits under the leg pivot, which takes the load':'The servo keeps turning and props the frame up'}
   function draw(){const {c,w,h}=fit(cv);(tab==='rope'?drawRope:drawServo)(c,w,h)}
-  const sAt=t=>t<2.6?TRAVEL*ease(t/2.6):t<4.2?TRAVEL:t<6.8?TRAVEL*(1-ease((t-4.2)/2.6)):0;
+  const sAt=t=>t<.6?0:t<3.4?LIFT*ease((t-.6)/2.8):t<4.8?LIFT:t<7.4?LIFT*(1-ease((t-4.8)/2.6)):0;
   const sloop=K.loop(cv,dt=>{if(tab!=='servo')return false;sph=(sph+dt)%7.8;sv=sAt(sph);U.setVal('sv',sv);draw()},false),sbtn=U.el('splay');
   sloop.onstop=()=>{sbtn.textContent='Play'};
-  sbtn.addEventListener('click',()=>{if(sloop.playing){sloop.pause();sbtn.textContent='Play'}else{if(sv>=TRAVEL-.05)sph=0;sbtn.textContent='Pause';sloop.play()}});
+  sbtn.addEventListener('click',()=>{if(sloop.playing){sloop.pause();sbtn.textContent='Play'}else{if(sv>=LIFT-.05)sph=0;sbtn.textContent='Pause';sloop.play()}});
   let seen=false;
   U.seg('tab',v=>{tab=v;const sh=(k,on)=>{(U.el(k)||host.querySelector(`[data-k="${k}"]`)).style.display=on?'':'none'};
     sh('c-rope',v==='rope');sh('r-rope',v==='rope');sh('c-servo',v==='servo');sh('r-servo',v==='servo');U.el('b-servo').style.display=v==='servo'?'flex':'none';
