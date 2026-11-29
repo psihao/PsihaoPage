@@ -1,0 +1,116 @@
+clear; clc; close all;
+
+%% ===================== Initial Conditions =====================
+v = 1;
+w=1;
+z0 = 0.1;
+tau = 0.0001;
+N_pair = 1000;
+tmax=1000;
+pos_dipole = [0, z0];
+
+r_end=37;
+r_step=0.02;
+
+FD_data = zeros(length(r_end/r_step), 2);
+FL_data = zeros(length(r_end/r_step), 2);
+Ref_FD = zeros(length(r_end/r_step), 2);
+FD_Dif = zeros(length(r_end/r_step), 2);
+idx=0;
+scalefactor=1/(8*z0^4);
+
+%% ===================== Image Method =====================
+for r=0:r_step:r_end
+    idx=idx+1;
+    v=r*w;
+    image_points = generate_image_points_init(N_pair, v, w, z0, tau);
+    FL = calculate_FL(pos_dipole, image_points);
+    FD = calculate_FD(pos_dipole, image_points);
+    FL=FL/scalefactor;
+    FD=FD/scalefactor;
+    FL_data(idx,:)=[r,FL];
+    FD_data(idx,:)=[r,FD];
+    Ref_FD(idx,:)=[r,-FL/r];
+
+
+end
+%% ===================== Derived Equation =====================
+x = 0:0.001:r_end;
+yFL=3-3./(x.*sqrt(1+x.^(-2)));
+yFD= -3*(3.*x+8.*(x.^3))./(4+11*(x.^2)+(4*x.^4));
+
+%% ===================== Graph =====================
+figure('Color','white','Position',[200,200,800,600]);
+hold on; grid on;
+h1=plot(FL_data(:,1),FL_data(:,2),'b-','LineWidth',2,'DisplayName','K_L (Image Method)');
+h2=plot(FD_data(:,1),FD_data(:,2),'r-','LineWidth',2,'DisplayName','K_D (Image Method)');
+h6=plot(x,yFL,'g-','LineWidth',2,'DisplayName','K_L or K_D (Derived)');
+h7=plot(x,yFD,'g-','LineWidth',2);
+yline(0,'k--');
+legend([h1,h2,h6]);
+xlabel('r=v/w', 'FontSize', 12);
+ylabel('K', 'FontSize', 12);
+axis auto;
+
+%% ===================== Initialize Image Set =====================
+function image_points = generate_image_points_init(N_pair, v, w, z0, tau)
+    image_points = zeros(2*N_pair, 2);
+    for n = 0:N_pair-1
+        x1 = -n*v*tau;
+        z1 = -(z0 + n*w*tau);
+        x2 = -(n+1)*v*tau;
+        z2 = -(z0 + n*w*tau);
+        image_points(2*n+1, :) = [x1, z1];
+        image_points(2*n+2, :) = [x2, z2];
+    end
+end
+
+%% ===================== Calculate FL =====================
+function FL = calculate_FL(pos_dipole, image_points)
+    FL = 0;
+    N_rows = size(image_points, 1);
+    for i = 1:2:N_rows
+        if i+1 > N_rows, break; end
+        pt1 = image_points(i, :);
+        pt2 = image_points(i+1, :);
+        dx1 = pt1(1) - pos_dipole(1);
+        dz1 = pt1(2) - pos_dipole(2);
+        dx2 = pt2(1) - pos_dipole(1);
+        dz2 = pt2(2) - pos_dipole(2);
+        r1 = sqrt(dx1^2 + dz1^2 + eps);
+        r2 = sqrt(dx2^2 + dz2^2 + eps);
+        z_img1 = abs(dz1);
+        z_img2 = abs(dz2);
+        term1_L = 15*z_img1^3 / r1^7 - 15*z_img2^3 / r2^7;
+        term2_L = -9*z_img1 / r1^5 + 9*z_img2 / r2^5;
+        dFL = (term1_L + term2_L);
+        FL = FL + dFL;
+    end
+    FL = max(FL, 0);
+end
+
+%% ===================== Calculate FD =====================
+function FD = calculate_FD(pos_dipole, image_points)
+    FD = 0;
+    N_rows = size(image_points, 1);
+    for i = 1:2:N_rows
+        if i+1 > N_rows, break; end
+        pt1 = image_points(i, :);
+        pt2 = image_points(i+1, :);
+        dx1 = pt1(1) - pos_dipole(1);
+        dz1 = pt2(2) - pos_dipole(2);
+        dx2 = pt2(1) - pos_dipole(1);
+        dz2 = dz1; 
+        r1 = sqrt(dx1^2 + dz1^2 + eps);
+        r2 = sqrt(dx2^2 + dz2^2 + eps);
+        x1 = abs(dx1);
+        x2 = abs(dx2);
+        z_img = abs(dz1);
+        term1_D = 15 * x1 * z_img^2 / r1^7 - 15 * x2 * z_img^2 / r2^7;
+        term2_D = 3 * x1 / r1^5 - 3 * x2 / r2^5;
+        dFD = (term1_D + term2_D);
+
+        FD = FD + dFD; 
+    end
+    FD = min(FD, 0);
+end

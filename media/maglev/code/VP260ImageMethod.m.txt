@@ -1,0 +1,152 @@
+clear; clc; close all;
+
+%% ===================== Initial Conditions =====================
+k=1;
+v = 60; 
+w=8;
+
+z0 = 0.1; 
+h = 0.5;
+az=0;
+maxaz=0;
+minaz=0;
+
+g=9.8;
+mu0=1;
+m=1;
+
+N_pair = 200; 
+tau = 0.001; 
+t_total = 10; 
+
+
+t_list = 0:tau:t_total;
+plot_interval = 0.1; %Time Interval Between Drafting
+plot_count = 0;
+%% ===================== Setup =====================
+pos_dipole_history = zeros(length(t_list), 2); 
+az_history = zeros(length(t_list), 2);
+az_history(1, :) = [0,az];
+pos_dipole = [0, z0];
+pos_dipole_history(1, :) = pos_dipole;
+fprintf('Initial Real Dipole Location：x=%.4f m, z=%.4f m (t=0)\n', pos_dipole(1), pos_dipole(2));
+
+image_points = generate_image_points_init(N_pair, v, w, z0, tau);
+fprintf('Image Dipole Set Size：%d×%d（%d pairs）\n', size(image_points, 1), size(image_points, 2), N_pair);
+F0=calculate_FL(pos_dipole, image_points, mu0, m, tau);
+%% ===================== Continous Drafting =====================
+figure('Color','white','Position',[100,100,800,600]);
+hold on; grid on; xlabel('x (m)'); ylabel('vertical displacement z (mm)');
+yline(0,'k--');
+dipole_plot = scatter(pos_dipole(1), pos_dipole(2), 100, 'r', 'filled', 'DisplayName', 'Dipole');
+image_plot = scatter(image_points(:,1), image_points(:,2), 20, 'b.', 'DisplayName', 'Images');
+legend([dipole_plot,image_plot],'Location','best');
+axis equal;
+drawnow;
+
+%% ===================== Time evolution =====================
+for idx = 2:length(t_list)
+    %Force and Motion Analysis
+    t = t_list(idx);
+    FL = calculate_FL(pos_dipole, image_points, mu0, m, tau);
+    az = g*(FL - F0)/F0-k*h;
+    maxaz=max(maxaz,az);
+    minaz=min(minaz,az);
+    pos_dipole_prev = pos_dipole; 
+    h = (2*h + az*tau)/2; 
+    pos_dipole(1) = pos_dipole(1) + v*tau; 
+    pos_dipole(2) = pos_dipole(2) + h*tau; 
+    pos_dipole_history(idx, :) = pos_dipole; 
+    az_history(idx, :)=[pos_dipole(1),az];
+    % Dipole set goes down
+    image_points = image_points - [0, w*tau];
+    % Get new image dipole
+    image_points = image_points(1:end-2, :); 
+    x1_new = pos_dipole(1); 
+    z1_new = -pos_dipole(2); 
+    x2_new = pos_dipole(1) - v*tau; 
+    z2_new = -pos_dipole(2); 
+    new_points = [x1_new, z1_new; x2_new, z2_new];
+    image_points = [new_points; image_points];
+    if mod(t, plot_interval) == 0
+        plot_count = plot_count + 1;
+        fprintf('\n=====  t=%.2f s Draw Images Distribution =====\n', t);
+        fprintf('F0=%.4f\n',F0);
+        fprintf('FL=%.4f\n',FL);
+        fprintf('az=%.4f\n',az);
+        fprintf('Z=%.4f\n',pos_dipole(2));
+        set(dipole_plot, 'XData', pos_dipole(1), 'YData', pos_dipole(2));
+        set(image_plot, 'XData', image_points(:,1), 'YData', image_points(:,2));
+        drawnow;
+    end
+end
+
+%% ===================== Trace and Acceleration Graph =====================
+figure('Color','white','Position',[200,200,800,600]);
+yyaxis left;
+hold on; grid on;
+h1=plot(pos_dipole_history(:,1), pos_dipole_history(:,2), 'b-', 'LineWidth', 2, 'DisplayName', 'Dipole Trace');
+h2=plot(az_history(:,1), az_history(:,2)/1000, 'r-', 'LineWidth', 1, 'DisplayName', 'Acceleration (scaled)');
+yline(0.1,'k--');
+yline(0,'k--');
+xlabel('x (m)');
+ylabel('vertical displacement z (m)');
+left_ylim = ylim;
+yyaxis right;
+ylim(left_ylim);
+ylabel('vertical acceleration a_z (10^2 m/s^2)');
+hold off;
+legend([h1,h2],'Location','best');
+axis auto;
+fprintf('\n Maximum Acceleration %.4f', maxaz);
+fprintf('\n Minimum Acceleration %.4f',minaz);
+fprintf('\n PLot counts %d\n', plot_count);
+%% ===================== Initialize Image Points =====================
+function image_points = generate_image_points_init(N_pair, v, w, z0, tau)
+    image_points = zeros(2*N_pair, 2);
+    for n = 0:N_pair-1
+        t_n = n*tau;
+        x1 = -n*v*tau;
+        z1 = -(z0 + n*w*tau);
+        x2 = -(n+1)*v*tau;
+        z2 = -(z0 + n*w*tau);
+        image_points(2*n+1, :) = [x1, z1];
+        image_points(2*n+2, :) = [x2, z2];
+    end
+end
+%% ===================== Last Moment Shot =====================
+figure(3);
+hold on; grid on;grid minor;
+h21 = scatter(pos_dipole(1), pos_dipole(2), 100, 'r', 'filled', 'DisplayName', 'Dipole');
+h22 = scatter(image_points(:,1), image_points(:,2), 20, 'b.', 'DisplayName', 'Images');
+l=length(pos_dipole_history);
+h23 = scatter(pos_dipole_history(l-200:l,1), pos_dipole_history(l-200:l,2),20,'r.', 'DisplayName', 'Dipole Trace');
+yline(0,'k--');
+xlabel('x (m)');
+ylabel('vertical displacement z (m)');
+legend([h21,h22,h23]);
+%% ===================== Calculate FL =====================
+function FL = calculate_FL(pos_dipole, image_points, mu0, m, tau)
+    FL = 0;
+    N_rows = size(image_points, 1);
+    for i = 1:2:N_rows
+        if i+1 > N_rows, break; end
+        pt1 = image_points(i, :);
+        pt2 = image_points(i+1, :);
+
+        dx1 = pt1(1) - pos_dipole(1);
+        dz1 = pt1(2) - pos_dipole(2);
+        dx2 = pt2(1) - pos_dipole(1);
+        dz2 = pt2(2) - pos_dipole(2);
+        r1 = sqrt(dx1^2 + dz1^2 + eps);
+        r2 = sqrt(dx2^2 + dz2^2 + eps);
+        z_img1 = abs(dz1);
+        z_img2 = abs(dz2);
+        
+        term1_L = 15*z_img1^3 / r1^7 - 15*z_img2^3 / r2^7;
+        term2_L = -9*z_img1 / r1^5 + 9*z_img2 / r2^5;
+        dFL = mu0*m^2/(4*pi) * (term1_L + term2_L) * tau;
+        FL = FL + dFL;
+    end
+    FL = max(FL, 0);
+end

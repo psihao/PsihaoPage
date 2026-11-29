@@ -1,0 +1,968 @@
+/* =====================================================================
+   INTERACTIVE MODELS — one function per model, registered by id.
+
+   content.js lists them for each project, e.g.
+       demos: [{ id: "maglev-wake", title: "...", caption: "..." }]
+   and the project page calls  SITE_DEMOS[id](host, K):
+       host  an empty <div> to build the model into
+       K     helpers tied to the page:
+               K.loop(el, step)  run step(dt) every frame while el is on screen
+                                 (returns {play(), pause(), playing})
+               K.redraw(fn)      run fn again after a resize or theme change
+               K.clean(fn)       run fn when the visitor leaves the page
+               K.reduce          true when the visitor asked for less motion
+
+   Every model is a simplified re-implementation written for this site.
+   The comment above each one says which part of the report it follows.
+   ===================================================================== */
+(function(){
+const D = window.SITE_DEMOS = window.SITE_DEMOS || {};
+const root = document.documentElement;
+const css = n => getComputedStyle(root).getPropertyValue(n).trim();
+const MONO = '"IBM Plex Mono", ui-monospace, monospace', SANS = '"IBM Plex Sans", system-ui, sans-serif';
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x)), lerp = (a, b, t) => a + (b - a) * t;
+const ease = u => u < .5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+const TAU = 2 * Math.PI;
+
+/* ---------- canvas helpers ---------- */
+function fit(cv){const r=cv.getBoundingClientRect(),d=Math.min(2,window.devicePixelRatio||1),W=Math.max(1,Math.round(r.width*d)),H=Math.max(1,Math.round(r.height*d));
+  if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}const c=cv.getContext('2d');c.setTransform(d,0,0,d,0,0);c.clearRect(0,0,r.width,r.height);return{c,w:r.width,h:r.height}}
+function txt(c,s,x,y,o){o=o||{};c.font=(o.weight?o.weight+' ':'')+(o.size||11)+'px '+(o.sans?SANS:MONO);c.fillStyle=o.color||css('--muted');
+  c.textAlign=o.align||'left';c.textBaseline=o.base||'alphabetic';c.fillText(s,x,y)}
+function line(c,pts,col,lw,dash){c.save();c.strokeStyle=col;c.lineWidth=lw||2;c.lineJoin='round';c.lineCap='round';if(dash)c.setLineDash(dash);c.beginPath();
+  let pen=false;for(const p of pts){if(!p||!isFinite(p[1])){pen=false;continue}pen?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1]);pen=true}c.stroke();c.restore()}
+function dot(c,x,y,r,fill,stroke,lw){c.beginPath();c.arc(x,y,r,0,TAU);if(fill){c.fillStyle=fill;c.fill()}if(stroke){c.lineWidth=lw||1.5;c.strokeStyle=stroke;c.stroke()}}
+function arrow(c,x0,y0,x1,y1,col,lw,head){lw=lw||2;head=head||8;const a=Math.atan2(y1-y0,x1-x0),L=Math.hypot(x1-x0,y1-y0);if(L<3)return;
+  c.save();c.strokeStyle=c.fillStyle=col;c.lineWidth=lw;c.lineCap='round';c.beginPath();c.moveTo(x0,y0);c.lineTo(x1-Math.cos(a)*head*.7,y1-Math.sin(a)*head*.7);c.stroke();
+  c.beginPath();c.moveTo(x1,y1);c.lineTo(x1-head*Math.cos(a-.42),y1-head*Math.sin(a-.42));c.lineTo(x1-head*Math.cos(a+.42),y1-head*Math.sin(a+.42));c.closePath();c.fill();c.restore()}
+/* Axes with light grid. o: {x:[a,b], y:[a,b], xt:[ticks], yt:[ticks], xf, yf, xl, yl, pad:[l,r,t,b]} */
+function plot(c,w,h,o){const p=o.pad||[44,12,20,34],pl=p[0],pr=p[1],pt=p[2],pb=p[3];
+  const X=v=>pl+(v-o.x[0])/(o.x[1]-o.x[0])*(w-pl-pr),Y=v=>pt+(o.y[1]-v)/(o.y[1]-o.y[0])*(h-pt-pb);
+  c.save();c.lineWidth=1;c.strokeStyle=css('--line');
+  (o.yt||[]).forEach(t=>{const y=Math.round(Y(t))+.5;c.beginPath();c.moveTo(pl,y);c.lineTo(w-pr,y);c.stroke();txt(c,o.yf?o.yf(t):String(t),pl-6,y+4,{align:'right'})});
+  (o.xt||[]).forEach(t=>{const x=Math.round(X(t))+.5;c.beginPath();c.moveTo(x,pt);c.lineTo(x,h-pb);c.stroke();txt(c,o.xf?o.xf(t):String(t),x,h-pb+14,{align:'center'})});
+  c.restore();
+  if(o.yl)txt(c,o.yl,pl,pt-7);
+  if(o.xl)txt(c,o.xl,(pl+w-pr)/2,h-3,{align:'center'});
+  const clip=f=>{c.save();c.beginPath();c.rect(pl,pt-1,w-pl-pr,h-pt-pb+2);c.clip();f();c.restore()};
+  return{X,Y,pl,pr,pt,pb,clip,x0:pl,x1:w-pr,y0:h-pb,y1:pt}}
+const ticks=(a,b,n)=>{const span=b-a,raw=span/n,mag=Math.pow(10,Math.floor(Math.log10(raw))),st=[1,2,2.5,5,10].map(m=>m*mag).find(s=>span/s<=n)||raw;
+  const out=[];for(let v=Math.ceil(a/st-1e-9)*st;v<=b+1e-9;v+=st)out.push(+v.toFixed(10));return out};
+
+/* ---------- control helpers (HTML strings + a small binder) ---------- */
+const slider=(k,label,min,max,step,val)=>`<label class="ctl"><span class="ctl-l"><span>${label}</span><output data-o="${k}"></output></span><input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${val}"></label>`;
+const seg=(k,label,opts,val)=>`<div class="ctl"><span class="ctl-l"><span>${label}</span></span><div class="seg" role="group" aria-label="${label}" data-seg="${k}">${opts.map(([v,l])=>`<button type="button" data-v="${v}" aria-pressed="${String(v)===String(val)}">${l}</button>`).join('')}</div></div>`;
+const readout=items=>`<div class="readout">${items.map(([k,l])=>`<div><b data-r="${k}">–</b><span>${l}</span></div>`).join('')}</div>`;
+function bind(host){
+  const $=s=>host.querySelector(s);
+  return{$,
+    el:k=>$(`[data-k="${k}"]`),
+    val:k=>+$(`[data-k="${k}"]`).value,
+    setVal:(k,v)=>{$(`[data-k="${k}"]`).value=v},
+    out:(k,t)=>{const o=$(`[data-o="${k}"]`);if(o)o.textContent=t},
+    set:(k,t)=>{const o=$(`[data-r="${k}"]`);if(o)o.textContent=t},
+    on:(k,f,ev)=>$(`[data-k="${k}"]`).addEventListener(ev||'input',f),
+    seg:(k,f)=>{const g=$(`[data-seg="${k}"]`);g.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+      g.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));f(b.dataset.v)})},
+    segSet:(k,v)=>host.querySelectorAll(`[data-seg="${k}"] button`).forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.v===String(v))))}}
+/* Press-and-hold buttons: hold(btn, on, off) */
+function hold(btn,start,stop){let down=false;
+  const s=e=>{if(down)return;down=true;start();if(e&&e.pointerId!==undefined)try{btn.setPointerCapture(e.pointerId)}catch(_){}},x=()=>{if(!down)return;down=false;stop()};
+  btn.addEventListener('pointerdown',e=>{e.preventDefault();s(e)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>btn.addEventListener(ev,x));
+  btn.addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){e.preventDefault();s()}});
+  btn.addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')x()});btn.addEventListener('blur',x);
+  btn.addEventListener('contextmenu',e=>e.preventDefault())}
+const fmt=(x,d)=>(Math.abs(x)<1e-12?0:x).toFixed(d);
+const sgn=(x,d)=>(x>=0?'+':'−')+Math.abs(x).toFixed(d);
+
+/* Real symmetric eigen-decomposition (Jacobi). Returns {vals, vecs} with vecs[i][k] = component i of eigenvector k. */
+function jacobi(A){const n=A.length,a=A.map(r=>r.slice()),v=a.map((_,i)=>a.map((_,j)=>i===j?1:0));
+  for(let sweep=0;sweep<60;sweep++){let off=0;for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)off+=a[i][j]*a[i][j];if(off<1e-22)break;
+    for(let p=0;p<n;p++)for(let q=p+1;q<n;q++){if(Math.abs(a[p][q])<1e-300)continue;
+      const th=(a[q][q]-a[p][p])/(2*a[p][q]),t=Math.sign(th||1)/(Math.abs(th)+Math.sqrt(th*th+1)),cs=1/Math.sqrt(t*t+1),sn=t*cs;
+      for(let k=0;k<n;k++){const akp=a[k][p],akq=a[k][q];a[k][p]=cs*akp-sn*akq;a[k][q]=sn*akp+cs*akq}
+      for(let k=0;k<n;k++){const apk=a[p][k],aqk=a[q][k];a[p][k]=cs*apk-sn*aqk;a[q][k]=sn*apk+cs*aqk}
+      for(let k=0;k<n;k++){const vkp=v[k][p],vkq=v[k][q];v[k][p]=cs*vkp-sn*vkq;v[k][q]=sn*vkp+cs*vkq}}}
+  return{vals:a.map((r,i)=>r[i]),vecs:v}}
+/* psi(t) = exp(-iHt) psi0 for real symmetric H; psi0 as [re[], im[]] */
+function evolve(E,psi0,t){const n=E.vals.length,re=new Array(n).fill(0),im=new Array(n).fill(0);
+  for(let k=0;k<n;k++){let cr=0,ci=0;for(let i=0;i<n;i++){cr+=E.vecs[i][k]*psi0[0][i];ci+=E.vecs[i][k]*psi0[1][i]}
+    const ph=-E.vals[k]*t,c=Math.cos(ph),s=Math.sin(ph),ar=cr*c-ci*s,ai=cr*s+ci*c;
+    for(let i=0;i<n;i++){re[i]+=E.vecs[i][k]*ar;im[i]+=E.vecs[i][k]*ai}}
+  return[re,im]}
+
+/* ---------------------------------------------------------------------
+   GAP-CROSSING VEHICLE · statics of the four-phase crossing (report §3).
+   Side view in millimetres; the near table ends at x = 0, the far one
+   starts at x = 350. Two 1.4 kg frames (wheel at the outer end, servo leg
+   at the inner end) ride on a rail that extends from 230 to 500 mm; the
+   1.7 kg counterweight runs along the rail, past either frame. The vehicle
+   is stable while its center of mass lies between support points that
+   are on a table. Geometry simplified from the real vehicle.
+   --------------------------------------------------------------------- */
+D['gap-cross']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note" data-k="phase">Side view · mm</span></div>
+    <canvas data-k="cv" class="cv-wide" role="img" aria-label="Side view of the vehicle at a 350 mm gap between two tables"></canvas>
+    <div class="status" data-k="status" role="status"></div>
+    <div class="btnrow"><button class="btn primary" type="button" data-k="play">Play the plan</button><button class="btn" type="button" data-k="reset">Reset</button><span class="note">Or hold the buttons below to drive it yourself.</span></div>
+    <div class="controls">
+      <div class="ctl"><span class="ctl-l"><span>Drive</span></span><div class="btnrow"><button class="btn" type="button" data-hold="x" data-dir="-1" aria-label="Drive back">◀ Back</button><button class="btn" type="button" data-hold="x" data-dir="1" aria-label="Drive forward">Forward ▶</button></div></div>
+      <div class="ctl"><span class="ctl-l"><span>Rail</span></span><div class="btnrow"><button class="btn" type="button" data-hold="D" data-dir="-1">Retract</button><button class="btn" type="button" data-hold="D" data-dir="1">Extend</button></div></div>
+      <div class="ctl"><span class="ctl-l"><span>Counterweight</span></span><div class="btnrow"><button class="btn" type="button" data-hold="q" data-dir="-1">◀ Back</button><button class="btn" type="button" data-hold="q" data-dir="1">Front ▶</button></div></div>
+      <div class="ctl"><span class="ctl-l"><span>Servo legs</span></span><div class="btnrow"><button class="btn" type="button" data-leg="0" aria-pressed="false">Left leg</button><button class="btn" type="button" data-leg="1" aria-pressed="false">Right leg</button></div></div>
+    </div>
+    ${readout([['com','Center of mass'],['margin','Stability margin'],['sup','Supports on a table'],['rail','Frame spacing']])}
+  </div>`;
+  const U=bind(host),cv=U.el('cv'),stEl=U.el('status'),phEl=U.el('phase'),playB=U.el('play');
+  const GAP=350,HB=60,DMIN=230,DMAX=500,MF=1.4,ML=1.7,MT=MF*2+ML,LOFF=180;
+  const RATE={x:150,D:120,q:.35};
+  const PLAN=[
+    ['Phase 1 · drive up to the gap',{x:-300}],
+    ['Phase 1 · winch the counterweight back',{q:0}],
+    ['Phase 1 · plant the left leg',{l0:1}],
+    ['Phase 1 · creep to the edge on the leg',{x:-70}],
+    ['Phase 1 · extend the right frame across',{D:DMAX}],
+    ['Phase 2 · winch the counterweight across',{q:1}],
+    ['Phase 3 · plant the right leg',{l1:1}],
+    ['Phase 3 · lift the left leg',{l0:0}],
+    ['Phase 3 · pull the left frame across',{D:DMIN}],
+    ['Phase 3 · drive until both frames are across',{x:420}],
+    ['Phase 4 · lift the leg, center the load',{l1:0,q:.5}],
+    ['Phase 4 · drive on',{x:560}]];
+  let s,held=null,msg='';
+  function init(){s={xL:-400,D:DMIN,q:.5,leg:[0,0],legT:[0,0],tip:null,step:-1,paused:false,wait:0,done:false};held=null;msg='';syncLegs();playB.textContent='Play the plan'}
+  const xR=()=>s.xL+s.D,loadX=()=>lerp(s.xL-LOFF,xR()+LOFF,s.q),com=()=>(MF*s.xL+MF*xR()+ML*loadX())/MT;
+  const onTable=x=>x<=0||x>=GAP;
+  function supports(){const a=[],xl=s.xL,xr=xR();
+    if(onTable(xl-HB))a.push(xl-HB);if(s.leg[0]>.98&&onTable(xl+HB))a.push(xl+HB);
+    if(onTable(xr+HB))a.push(xr+HB);if(s.leg[1]>.98&&onTable(xr-HB))a.push(xr-HB);return a}
+  function check(){const S=supports(),c=com();if(!S.length)return{ok:false,S,c,piv:c,dir:1,m:-1};
+    const lo=Math.min(...S),hi=Math.max(...S);
+    if(c<lo-.5)return{ok:false,S,c,piv:lo,dir:-1,m:c-lo};if(c>hi+.5)return{ok:false,S,c,piv:hi,dir:1,m:hi-c};return{ok:true,S,c,m:Math.min(c-lo,hi-c)}}
+  function syncLegs(){host.querySelectorAll('[data-leg]').forEach(b=>b.setAttribute('aria-pressed',String(!!s.legT[+b.dataset.leg])))}
+  // actuators
+  function moveX(d){s.xL=clamp(s.xL+d,-480,640)}
+  function moveD(d){const nd=clamp(s.D+d,DMIN,DMAX),dd=nd-s.D;if(!dd)return;
+    const aL=s.legT[0]&&s.leg[0]>.5,aR=s.legT[1]&&s.leg[1]>.5;
+    if(aL&&aR){msg='Both legs are down, so neither frame can slide.';return}
+    if(aR)s.xL-=dd;s.D=nd}
+  function moveQ(d){s.q=clamp(s.q+d,0,1)}
+  const MOVE={x:moveX,D:moveD,q:moveQ};
+  function towards(cur,tgt,r){return Math.abs(tgt-cur)<=r?tgt-cur:Math.sign(tgt-cur)*r}
+  function step(dt){
+    if(s.tip){const t=s.tip;t.w+=7*dt;t.a=Math.min(.62,t.a+t.w*dt);draw();if(t.a>=.62){t.done=true;status();return false}return}
+    for(let i=0;i<2;i++)s.leg[i]+=towards(s.leg[i],s.legT[i],2.2*dt);
+    if(held){msg='';MOVE[held.k](held.dir*RATE[held.k]*dt)}
+    if(s.step>=0&&!s.paused&&!s.done){const g=PLAN[s.step][1];let busy=false;
+      for(const k of ['x','D','q']){const key=k==='x'?'xL':k;if(g[k]!==undefined&&Math.abs(s[key]-g[k])>1e-6){busy=true;MOVE[k](towards(s[key],g[k],RATE[k]*dt))}}
+      ['l0','l1'].forEach((k,i)=>{if(g[k]!==undefined){if(s.legT[i]!==g[k]){s.legT[i]=g[k];syncLegs()}if(Math.abs(s.leg[i]-g[k])>1e-6)busy=true}});
+      if(!busy){s.wait+=dt;if(s.wait>.45){s.wait=0;s.step++;if(s.step>=PLAN.length){s.done=true;s.step=-1;playB.textContent='Play the plan';msg='Across. All four phases done.'}}}}
+    const st=check();
+    if(!st.ok){s.tip={piv:st.piv,dir:st.dir,a:0,w:.4,why:st};s.step=-1;held=null;playB.textContent='Play the plan'}
+    draw();status(st);
+    const idle=!held&&(s.step<0||s.paused)&&Math.abs(s.leg[0]-s.legT[0])<1e-6&&Math.abs(s.leg[1]-s.legT[1])<1e-6&&!s.tip;
+    if(idle)return false}
+  const L=K.loop(cv,step,false);
+  const run=()=>{if(!L.playing)L.play()};
+  function status(st){st=st||check();
+    if(s.tip){const fwd=s.tip.dir>0;stEl.className='status bad';
+      stEl.textContent=s.tip.done?`Tipped ${fwd?'forward':'backward'} into the gap: the center of mass passed the ${fwd?'front':'rear'}most support on a table. Reset to try again.`:'Tipping…';
+      phEl.textContent='Tipped';return}
+    stEl.className='status'+(msg&&msg.startsWith('Both')?' bad':'');
+    stEl.textContent=msg||(s.step>=0?PLAN[s.step][0]:`Stable: the center of mass is ${Math.round(st.m)} mm inside the supports.`);
+    phEl.textContent=s.step>=0?`Step ${s.step+1} of ${PLAN.length}${s.paused?' · paused':''}`:'Side view · mm';
+    U.set('com',`${Math.round(st.c)} mm`);U.set('margin',st.ok?`${Math.round(st.m)} mm`:'tipping');U.set('sup',String(st.S.length));U.set('rail',`${Math.round(s.D)} mm`)}
+  // drawing
+  function draw(){const {c,w,h}=fit(cv);const ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),acc=css('--accent'),good=css('--good'),warn=css('--warn'),surf=css('--surface');
+    const X0=-560,X1=960,Y0=-200,Y1=330,sc=Math.min(w/(X1-X0),h/(Y1-Y0)),ox=(w-(X1-X0)*sc)/2-X0*sc,oy=h-(h-(Y1-Y0)*sc)/2+Y0*sc;
+    const P=(x,y)=>[ox+x*sc,oy-y*sc];
+    // tables and gap
+    const [l0,t0]=P(X0-200,0),[g0]=P(0,0),[g1]=P(GAP,0),[r1]=P(X1+200,0),th=26*sc;
+    c.fillStyle=soft;c.fillRect(l0,t0,g0-l0,th);c.fillRect(g1,t0,r1-g1,th);
+    c.strokeStyle=ink;c.lineWidth=1.5;c.beginPath();c.moveTo(l0,t0);c.lineTo(g0,t0);c.lineTo(g0,t0+th+40*sc);c.moveTo(g1,t0+th+40*sc);c.lineTo(g1,t0);c.lineTo(r1,t0);c.stroke();
+    c.save();c.setLineDash([3,4]);c.strokeStyle=ln;c.beginPath();c.moveTo(g0,t0+th+40*sc);c.lineTo(g0,h);c.moveTo(g1,t0+th+40*sc);c.lineTo(g1,h);c.stroke();c.restore();
+    const dy=P(0,-120)[1];arrow(c,(g0+g1)/2,dy,g0+2,dy,mut,1,6);arrow(c,(g0+g1)/2,dy,g1-2,dy,mut,1,6);txt(c,'350 mm gap',(g0+g1)/2,dy-6,{align:'center'});
+    // support span on the tables (before tipping)
+    const st=check();
+    if(!s.tip&&st.S.length){const lo=Math.min(...st.S),hi=Math.max(...st.S);c.save();c.globalAlpha=.55;c.strokeStyle=good;c.lineWidth=4;c.beginPath();c.moveTo(P(lo,0)[0],t0-2);c.lineTo(P(hi,0)[0],t0-2);c.stroke();c.restore()}
+    // vehicle (rotated about the pivot when tipping)
+    c.save();
+    if(s.tip){const [px,py]=P(s.tip.piv,0);c.translate(px,py);c.rotate(s.tip.dir*s.tip.a);c.translate(-px,-py)}
+    const xl=s.xL,xr=xR(),lx=loadX();
+    // rail and actuator
+    line(c,[P(xl-LOFF-20,272),P(xr+LOFF+20,272)],mut,Math.max(3,10*sc));
+    line(c,[P(xl,250),P(xr,250)],ink,Math.max(1.5,4*sc));
+    // counterweight on ropes
+    const [cx]=P(lx,0),[,ty]=P(0,268),[,by]=P(0,205);line(c,[[cx-12*sc,ty],[cx-14*sc,by]],mut,1);line(c,[[cx+12*sc,ty],[cx+14*sc,by]],mut,1);
+    c.fillStyle=acc;const bw=70*sc;c.fillRect(cx-bw/2,by,bw,bw);c.strokeStyle=ink;c.lineWidth=1;c.strokeRect(cx-bw/2,by,bw,bw);
+    // frames
+    [[xl,-1,0],[xr,1,1]].forEach(([xc,o,i])=>{
+      const wheel=P(xc+o*HB,25),base0=P(xc-HB,45),base1=P(xc+HB,45);
+      line(c,[P(xc-52,48),P(xc-14,268),P(xc+14,268),P(xc+52,48)],ink,Math.max(2,9*sc));
+      line(c,[P(xc-34,150),P(xc+34,150)],ink,Math.max(1.5,6*sc));
+      line(c,[base0,base1],mut,Math.max(2,11*sc));
+      dot(c,wheel[0],wheel[1],25*sc,surf,ink,Math.max(1.5,4*sc));dot(c,wheel[0],wheel[1],6*sc,ink);
+      // servo leg at the inner end
+      const fx=xc-o*HB,over=!onTable(fx),fy=lerp(34,over?-18:0,s.leg[i]);
+      const pv=P(fx,52),ft=P(fx-o*14,fy);line(c,[pv,ft],s.leg[i]>.98&&!over?good:(over&&s.leg[i]>.5?warn:acc),Math.max(2,6*sc));
+      dot(c,ft[0],ft[1],Math.max(2,5*sc),s.leg[i]>.98&&!over?good:mut)});
+    // center of mass
+    const cm=com(),[mx,my]=P(cm,150),col=st.ok&&!s.tip?good:warn;
+    c.save();c.setLineDash([4,4]);c.strokeStyle=col;c.lineWidth=1;c.beginPath();c.moveTo(mx,my);c.lineTo(mx,t0);c.stroke();c.restore();
+    dot(c,mx,my,8,surf,col,2);line(c,[[mx-12,my],[mx+12,my]],col,1.5);line(c,[[mx,my-12],[mx,my+12]],col,1.5);
+    c.restore();
+    // support markers (when upright)
+    if(!s.tip)st.S.forEach(x=>{const [sx]=P(x,0);c.fillStyle=good;c.beginPath();c.moveTo(sx,t0+1);c.lineTo(sx-5,t0+9);c.lineTo(sx+5,t0+9);c.closePath();c.fill()});
+    txt(c,'center of mass',mx+12,my-10,{color:col})}
+  // wiring
+  playB.addEventListener('click',()=>{
+    if(s.step>=0&&!s.paused){s.paused=true;playB.textContent='Resume';status();return}
+    if(s.step>=0&&s.paused){s.paused=false;playB.textContent='Pause';run();return}
+    init();s.step=0;playB.textContent='Pause';run()});
+  const cancelPlan=()=>{if(s.step>=0){s.step=-1;s.paused=false;playB.textContent='Play the plan'}};
+  U.el('reset').addEventListener('click',()=>{init();draw();status()});
+  host.querySelectorAll('[data-hold]').forEach(b=>hold(b,()=>{if(s.tip)return;cancelPlan();held={k:b.dataset.hold,dir:+b.dataset.dir};run()},()=>{held=null}));
+  host.querySelectorAll('[data-leg]').forEach(b=>b.addEventListener('click',()=>{if(s.tip)return;cancelPlan();const i=+b.dataset.leg;s.legT[i]=s.legT[i]?0:1;msg='';syncLegs();run()}));
+  init();K.redraw(draw);draw();status();
+};
+
+/* ---------------------------------------------------------------------
+   MAGLEV · method of images for a dipole over a thin conducting plate.
+   Lift  F_L / F0 = 1 - 1/sqrt(1 + r^2),  r = v / w,  w = 2 / (mu0 sigma delta)
+   (report, closed form); drag from the energy balance F_D v = F_L w,
+   so F_D = F_L / r. "Kick" re-runs the report's discrete simulation
+   (VP260ImageMethod.m): 200 image pairs, tau = 1 ms, v = 60 m/s, w = 8 m/s.
+   --------------------------------------------------------------------- */
+const liftFrac=r=>1-1/Math.sqrt(1+r*r);
+D['maglev-wake']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span>${seg('mode','View',[['glide','Glide'],['kick','Kick']],'glide')}</div>
+    <canvas data-k="scene" class="cv-wide" role="img" aria-label="Magnet above a conducting plate with its trail of image dipoles"></canvas>
+    <div class="legend" data-k="leg1"><span><i style="background:var(--ink)"></i>repelling image</span><span><i style="background:transparent;border:1.5px solid var(--muted);height:8px;width:8px;border-radius:50%"></i>cancelling image</span><span><i style="background:var(--blue)"></i>lift</span><span><i style="background:var(--accent)"></i>drag</span></div>
+    <canvas data-k="chart" class="cv-chart" role="img" aria-label="Chart"></canvas>
+    <div class="controls" data-k="cg">${slider('r','Speed ratio v / w',0,10,0.05,1.5)}</div>
+    <div class="btnrow" data-k="ck" hidden><button class="btn primary" type="button" data-k="kick">Kick it up</button>${seg('damp','Vertical damping',[['0','Off'],['2','On']],'0')}<button class="btn" type="button" data-k="reset">Reset</button></div>
+    <div data-k="rg">${readout([['v','Speed over 5 mm Al'],['L','Lift × F₀'],['Dr','Drag × F₀'],['LD','Lift ÷ drag']])}</div>
+    <div data-k="rk" hidden>${readout([['z','Height'],['dz','Δ from cruise'],['az','Vertical accel.'],['t','Time']])}</div>
+  </div>`;
+  const U=bind(host),sc=U.el('scene'),ch=U.el('chart');let mode='glide',phase=0;
+  const WAL=2/(1.26e-6*3.77e7*0.005); // 5 mm aluminium: w ≈ 8.42 m/s
+  /* ---------- glide ---------- */
+  const DA=.2,NP=34;
+  function glideScene(){const {c,w,h}=fit(sc),r=U.val('r');
+    const ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),blue=css('--blue'),acc=css('--accent'),surf=css('--surface');
+    const ux=w/16,uy=h/7,u=Math.min(ux,uy),X=x=>w*0.8+x*u,Y=y=>h*0.24-y*u; // magnet at (0,1)
+    // plate
+    c.fillStyle=soft;c.fillRect(0,Y(0),w,Math.max(3,.18*u));c.strokeStyle=ln;c.beginPath();c.moveTo(0,Y(0)+.5);c.lineTo(w,Y(0)+.5);c.stroke();
+    // scrolling hatch on the plate shows the motion
+    c.save();c.strokeStyle=mut;c.globalAlpha=.35;const sp=.9*u,off=((phase*r*DA*u)%sp+sp)%sp;for(let x=w+sp-off;x>-sp;x-=sp){c.beginPath();c.moveTo(x,Y(0)+1);c.lineTo(x-4,Y(0)+.18*u-1);c.stroke()}c.restore();
+    txt(c,'thin aluminium plate',8,Y(0)-6);
+    c.save();c.globalAlpha=.55;txt(c,'image wake (field model, inside the plate)',8,h-8);c.restore();
+    // image pairs
+    for(let n=NP-1;n>=0;n--){const a=(n+phase)*DA,x1=-r*a,x2=-r*(a+DA),y=-(1+a),al=Math.exp(-a/2.6);if(Y(y)>h+8)continue;
+      c.save();c.globalAlpha=al;line(c,[[X(x1),Y(y)],[X(x2),Y(y)]],ln,1);
+      dot(c,X(x2),Y(y),4.2,surf,mut,1.5);dot(c,X(x1),Y(y),4.2,ink);c.restore()}
+    // magnet
+    const mx=X(0),my=Y(1),bw=.9*u,bh=.55*u;c.fillStyle=ink;c.fillRect(mx-bw/2,my-bh/2,bw,bh/2);c.fillStyle=surf;c.fillRect(mx-bw/2,my,bw,bh/2);c.strokeStyle=ink;c.lineWidth=1.5;c.strokeRect(mx-bw/2,my-bh/2,bw,bh);
+    txt(c,'N',mx,my-bh/4+4,{align:'center',color:surf,weight:600});txt(c,'S',mx,my+bh/4+4,{align:'center',color:ink,weight:600});
+    arrow(c,mx+bw/2+8,my,mx+bw/2+8+1.1*u,my,mut,1.2,6);txt(c,'v',mx+bw/2+12+1.1*u,my+4);
+    const L=liftFrac(r),Dg=r>0?L/r:0,F=2.2*u;
+    arrow(c,mx,my-bh/2,mx,my-bh/2-F*L,blue,3,9);arrow(c,mx-bw/2,my,mx-bw/2-F*Dg,my,acc,3,9);
+    if(L>.12)txt(c,'lift',mx+6,my-bh/2-F*L+10,{color:blue});if(Dg>.08)txt(c,'drag',mx-bw/2-F*Dg,my-8,{color:acc,align:'right'});
+    txt(c,r<.3?'slow: each pair cancels itself':r>4?'fast: the wake flattens into a mirror image':'',w-8,16,{align:'right'})}
+  function glideChart(){const {c,w,h}=fit(ch),r=U.val('r');const P=plot(c,w,h,{x:[0,10],y:[0,1],xt:[0,2,4,6,8,10],yt:[0,.25,.5,.75,1],yf:t=>t.toFixed(2),xl:'speed ratio v / w',yl:'force × F₀'});
+    const pts=f=>Array.from({length:201},(_,i)=>{const x=i/20;return[P.X(x),P.Y(f(x))]});
+    P.clip(()=>{line(c,pts(liftFrac),css('--blue'),2.2);line(c,pts(x=>x?liftFrac(x)/x:0),css('--accent'),2.2)});
+    const x=P.X(r);line(c,[[x,P.y1],[x,P.y0]],css('--ink'),1);dot(c,x,P.Y(liftFrac(r)),4.5,css('--blue'),css('--surface'));dot(c,x,P.Y(r?liftFrac(r)/r:0),4.5,css('--accent'),css('--surface'))}
+  function glideRead(){const r=U.val('r'),L=liftFrac(r),v=r*WAL;U.out('r',fmt(r,2));
+    U.set('v',`${fmt(v,1)} m/s · ${Math.round(v*3.6)} km/h`);U.set('L',fmt(L,3));U.set('Dr',r?fmt(L/r,3):'0.000');U.set('LD',r?`${fmt(r,2)} : 1`:'–')}
+  /* ---------- kick (report's discrete simulation) ---------- */
+  const V=60,W=8,Z0=.1,N=200,TAU=.001,G=9.8;let k,F0;
+  function kInit(){k={x:0,z:Z0,vz:0,t:0,X1:new Float64Array(N),X2:new Float64Array(N),Zc:new Float64Array(N),Tc:new Float64Array(N),head:0,hist:[],az:0,damp:+(host.querySelector('[data-seg="damp"] [aria-pressed="true"]')||{dataset:{v:0}}).dataset.v};
+    for(let n=0;n<N;n++){k.X1[n]=-n*V*TAU;k.X2[n]=-(n+1)*V*TAU;k.Zc[n]=Z0;k.Tc[n]=-n*TAU}F0=FL();k.hist.push([0,0])}
+  function FL(){let F=0;for(let n=0;n<N;n++){const dz=k.z+k.Zc[n]+W*(k.t-k.Tc[n]),d2=dz*dz;
+      const r1=Math.sqrt((k.X1[n]-k.x)**2+d2),r2=Math.sqrt((k.X2[n]-k.x)**2+d2);
+      F+=(15*d2*dz/r1**7-9*dz/r1**5)-(15*d2*dz/r2**7-9*dz/r2**5)}return F}
+  function kStep(){const F=FL();k.az=G*(F-F0)/F0-k.damp*k.vz;k.vz+=k.az*TAU;k.x+=V*TAU;k.z+=k.vz*TAU;k.t+=TAU;
+    const i=k.head=(k.head+N-1)%N;k.X1[i]=k.x;k.X2[i]=k.x-V*TAU;k.Zc[i]=k.z;k.Tc[i]=k.t}
+  function kickScene(){const {c,w,h}=fit(sc),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),surf=css('--surface'),blue=css('--blue');
+    const u=Math.min(w/1.25,h/.5),X=x=>w*.82+(x-k.x)*u,Y=y=>h*.34-y*u;
+    c.fillStyle=soft;c.fillRect(0,Y(0),w,4);txt(c,'plate',8,Y(0)-6);
+    const tr=k.hist.slice(-400);line(c,tr.map(([t,dz])=>[X(k.x-(k.t-t)*V),Y(Z0+dz/1000)]),blue,1.5);
+    for(let j=0;j<N;j++){const n=(k.head+j)%N,y=-(k.Zc[n]+W*(k.t-k.Tc[n]));const x1=X(k.X1[n]);if(x1<-10)break;const al=Math.exp(-j/30);
+      c.save();c.globalAlpha=al;line(c,[[X(k.X1[n]),Y(y)],[X(k.X2[n]),Y(y)]],ln,1);dot(c,X(k.X2[n]),Y(y),3.4,surf,mut,1.2);dot(c,X(k.X1[n]),Y(y),3.4,ink);c.restore()}
+    const mx=X(k.x),my=Y(k.z),bw=Math.max(16,.06*u),bh=bw*.6;c.fillStyle=ink;c.fillRect(mx-bw/2,my-bh/2,bw,bh/2);c.fillStyle=surf;c.fillRect(mx-bw/2,my,bw,bh/2);c.strokeStyle=ink;c.lineWidth=1.5;c.strokeRect(mx-bw/2,my-bh/2,bw,bh);
+    c.save();c.setLineDash([3,4]);line(c,[[0,Y(Z0)],[w,Y(Z0)]],ln,1);c.restore();txt(c,'cruise height 100 mm',8,Y(Z0)-5);
+    txt(c,'60 m/s →',w-8,16,{align:'right'});txt(c,'wake continues 12 m behind',8,h-8)}
+  function kickChart(){const {c,w,h}=fit(ch);const t1=Math.max(4,k.t),t0=t1-4;let m=10;k.hist.forEach(p=>{if(p[0]>=t0)m=Math.max(m,Math.abs(p[1]))});m=Math.ceil(m/10)*10;
+    const P=plot(c,w,h,{x:[t0,t1],y:[-m,m],xt:ticks(t0,t1,4),yt:ticks(-m,m,4),xf:t=>t.toFixed(1),xl:'time (s)',yl:'height change (mm)'});
+    P.clip(()=>line(c,k.hist.filter(p=>p[0]>=t0-.01).map(([t,v])=>[P.X(t),P.Y(v)]),css('--blue'),2))}
+  function kickRead(){U.set('z',`${fmt(k.z*1000,1)} mm`);U.set('dz',`${sgn((k.z-Z0)*1000,1)} mm`);U.set('az',`${sgn(k.az,1)} m/s²`);U.set('t',`${fmt(k.t,2)} s`)}
+  /* ---------- shared ---------- */
+  function draw(){if(mode==='glide'){glideScene();glideChart();glideRead()}else{kickScene();kickChart();kickRead()}}
+  const L=K.loop(sc,dt=>{if(mode==='glide'){phase=(phase+dt*1.2)%1;glideScene();return}
+    const n=Math.round(dt/TAU);for(let i=0;i<n;i++){kStep();if(i%20===0)k.hist.push([k.t,(k.z-Z0)*1000])}
+    if(k.hist.length>3000)k.hist.splice(0,1000);draw();if(K.reduce&&k.t>k.stopAt)return false});
+  U.on('r',()=>{glideChart();glideRead();if(!L.playing)glideScene()});
+  U.seg('mode',m=>{mode=m;['cg','rg','leg1'].forEach(x=>U.el(x).hidden=m!=='glide');['ck','rk'].forEach(x=>U.el(x).hidden=m!=='kick');
+    if(m==='kick'&&!k)kInit();if(m==='kick'&&K.reduce)L.pause();if(m==='glide'&&K.reduce)L.pause();if(!K.reduce)L.play();draw()});
+  U.el('kick').addEventListener('click',()=>{if(!k)kInit();k.vz+=.3;k.stopAt=k.t+6;L.play()});
+  U.seg('damp',v=>{if(k)k.damp=+v});
+  U.el('reset').addEventListener('click',()=>{kInit();draw()});
+  K.redraw(draw);draw();
+};
+
+D['maglev-design']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note">lift and drag on the whole train</span></div>
+    <canvas data-k="chart" class="cv-wide" role="img" aria-label="Lift and drag against speed, with the train's weight"></canvas>
+    <div class="legend"><span><i style="background:var(--blue)"></i>lift</span><span><i style="background:var(--accent)"></i>drag</span><span><i style="background:var(--ink)"></i>weight</span></div>
+    <div class="controls">
+      ${slider('M','Train mass',50,400,5,100)}${slider('n','Magnets',4,16,1,8)}${slider('m','Magnet moment',0.004,0.03,0.0005,0.01)}
+      ${slider('z','Gap above the plate',0.6,3,0.05,1.35)}${slider('d','Plate thickness',1,10,0.5,5)}
+      ${seg('mat','Plate',[['3.77e7','Aluminium'],['5.96e7','Copper']],'3.77e7')}
+    </div>
+    ${readout([['v0','Lift-off speed'],['drag','Drag at lift-off'],['P','Power at lift-off'],['max','Max lift (n·F₀)']])}
+    <div class="status" data-k="st" role="status"></div>
+  </div>`;
+  const U=bind(host),ch=U.el('chart');let sig=3.77e7;const MU=1.26e-6,G=9.8;
+  function calc(){const M=U.val('M')/1000,n=U.val('n'),m=U.val('m'),z=U.val('z')/1000,d=U.val('d')/1000;
+    const F0=3*MU*m*m/(32*Math.PI*z**4),w=2/(MU*sig*d),W=M*G,x=W/(n*F0);
+    const v0=x<1?w*Math.sqrt(1/((1-x)*(1-x))-1):Infinity;return{M,n,m,z,d,F0,w,W,x,v0,Dg:v0<Infinity?W*w/v0:NaN,P:W*w}}
+  function draw(){const s=calc();U.out('M',`${U.val('M')} g`);U.out('n',String(U.val('n')));U.out('m',`${fmt(U.val('m'),4)} A·m²`);U.out('z',`${fmt(U.val('z'),2)} mm`);U.out('d',`${fmt(U.val('d'),1)} mm`);
+    const {c,w,h}=fit(ch),vmax=Math.max(10,Math.min(80,isFinite(s.v0)?s.v0*3:40)),Fm=s.n*s.F0,ymax=Math.max(s.W*1.6,Math.min(Fm*1.08,s.W*4));
+    const P=plot(c,w,h,{x:[0,vmax],y:[0,ymax],xt:ticks(0,vmax,6),yt:ticks(0,ymax,5),yf:t=>t>=10?t.toFixed(0):t.toFixed(1),xl:'speed (m/s)',yl:'force (N)'});
+    const L=v=>Fm*liftFrac(v/s.w),Dr=v=>v>0?L(v)*s.w/v:0,pts=f=>Array.from({length:241},(_,i)=>{const v=vmax*i/240;return[P.X(v),P.Y(f(v))]});
+    P.clip(()=>{line(c,pts(L),css('--blue'),2.2);line(c,pts(Dr),css('--accent'),2.2);line(c,[[P.x0,P.Y(s.W)],[P.x1,P.Y(s.W)]],css('--ink'),1.5,[6,4])});
+    txt(c,`weight ${fmt(s.W,2)} N`,P.x1-4,P.Y(s.W)-6,{align:'right',color:css('--ink')});
+    const st=U.el('st');
+    if(isFinite(s.v0)&&s.v0<=vmax){const x=P.X(s.v0);line(c,[[x,P.y1],[x,P.y0]],css('--muted'),1,[3,3]);dot(c,x,P.Y(s.W),5,css('--blue'),css('--surface'));dot(c,x,P.Y(s.Dg),5,css('--accent'),css('--surface'));txt(c,'lift-off',x+6,P.y1+12)}
+    if(isFinite(s.v0)){U.set('v0',`${fmt(s.v0,2)} m/s`);U.set('drag',`${fmt(s.Dg,2)} N`);U.set('P',`${fmt(s.P,2)} W`);st.className='status';
+      st.textContent=`Each magnet's lift tops out at F₀ = ${fmt(s.F0,3)} N; the train needs ${fmt(s.x*100,1)}% of that. Above lift-off the drag falls as 1/v, and drag × speed = weight × w = ${fmt(s.P,2)} W at every speed.`}
+    else{U.set('v0','never');U.set('drag','–');U.set('P','–');st.className='status bad';st.textContent=`Too heavy: even at infinite speed the ${s.n} magnets lift only ${fmt(s.n*s.F0,2)} N, less than the ${fmt(s.W,2)} N weight. Add magnets, stronger magnets or a smaller gap.`}
+    U.set('max',`${fmt(s.n*s.F0,2)} N`)}
+  ['M','n','m','z','d'].forEach(k=>U.on(k,draw));U.seg('mat',v=>{sig=+v;draw()});K.redraw(draw);draw();
+};
+
+/* ---------------------------------------------------------------------
+   ROLLERCOASTER · loops from the report.
+   §2 Flip Flap: circle r = 3.81 m entered at 15.65 m/s.
+   §4 Kanonen: the fitted curve x = a(C(t) - c), y = b(S(t) - d) + h,
+      t in [0, √2], mirrored about the top (a = 23.462716, b = 22.169594,
+      c = 0.528818979, d = 0.71397220, h = 11.220002; C, S Fresnel integrals).
+   §5 constant normal acceleration: dθ/ds = aₙ / v², v0 = 15 m/s, aₙ = 2g.
+   Felt through the seat (normal): G = (v² κ + g cos θ) / g.
+   --------------------------------------------------------------------- */
+const RC=(function(){let cache=null;const g=9.81,ds=0.02;
+  function resample(P){const out=[P[0]];let need=ds,cur=P[0];
+    for(let i=1;i<P.length;i++){let a=cur;const b=P[i];let seg=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      while(seg>=need){const f=need/seg,q=[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f];out.push(q);a=q;seg=Math.hypot(b[0]-a[0],b[1]-a[1]);need=ds}
+      need-=seg;cur=b}return out}
+  function track(raw,entry,exit,name){const P=resample(raw),n=P.length,x=new Float64Array(n),y=new Float64Array(n),th=new Float64Array(n),k=new Float64Array(n);
+    for(let i=0;i<n;i++){x[i]=P[i][0];y[i]=P[i][1]}
+    for(let i=0;i<n;i++){const a=Math.max(0,i-1),b=Math.min(n-1,i+1);th[i]=Math.atan2(y[b]-y[a],x[b]-x[a])}
+    for(let i=1;i<n;i++){while(th[i]-th[i-1]>Math.PI)th[i]-=TAU;while(th[i]-th[i-1]<-Math.PI)th[i]+=TAU}
+    for(let i=0;i<n;i++){const a=Math.max(0,i-2),b=Math.min(n-1,i+2);k[i]=(th[b]-th[a])/((b-a)*ds)}
+    // exact zero curvature on the straights (finite differences smear the corner)
+    let sE=0,sX=0,d=1e9,dx=1e9;for(let i=0;i<n;i++){const e=Math.hypot(x[i]-entry[0],y[i]-entry[1]);if(e<d&&i<n/2){d=e;sE=i}const f=Math.hypot(x[i]-exit[0],y[i]-exit[1]);if(f<dx&&i>n/2){dx=f;sX=i}}
+    for(let i=0;i<sE;i++){k[i]=0;th[i]=0}for(let i=sX+1;i<n;i++){k[i]=0;th[i]=th[sX]}
+    return{name,x,y,th,k,n,iE:sE,iX:sX,ds}}
+  const at=(T,A,s)=>A[clamp(Math.round(s/ds),0,T.n-1)];
+  function build(){
+    // circle (Flip Flap Railway)
+    const r=3.81,c=[];for(let x=-9;x<0;x+=.01)c.push([x,0]);for(let a=0;a<=TAU+1e-9;a+=.0004)c.push([r*Math.sin(a),r-r*Math.cos(a)]);for(let x=.01;x<=9;x+=.01)c.push([x,0]);
+    const circle=track(c,[0,0],[0,0],'circle');
+    // Kanonen fit
+    const A=23.462716,c0=0.528818979,B=22.169594,d0=0.71397220,H=11.220002,M=20000,T=Math.SQRT2,half=[];let C=0,S=0;
+    for(let i=0;i<=M;i++){if(i){const tm=T*(i-.5)/M,dt=T/M;C+=Math.cos(Math.PI*tm*tm/2)*dt;S+=Math.sin(Math.PI*tm*tm/2)*dt}half.push([A*(C-c0),B*(S-d0)+H])}
+    const xt=half[M][0],e0=half[0],kn=[];for(let x=e0[0]-12;x<e0[0];x+=.01)kn.push([x,e0[1]]);half.forEach(p=>kn.push(p));
+    for(let i=M-1;i>=0;i--)kn.push([2*xt-half[i][0],half[i][1]]);const ex=[2*xt-e0[0],e0[1]];for(let x=ex[0]+.01;x<=ex[0]+12;x+=.01)kn.push([x,ex[1]]);
+    const kan=track(kn,e0,ex,'kanonen');
+    // constant normal acceleration (report §5): integrate until the loop closes
+    const v0=15,an=2*g,q=[];for(let x=-9;x<0;x+=.01)q.push([0+x,0]);let x=0,y=0,th=0;const h=.002;
+    while(th<TAU){const k=an/(v0*v0-2*g*y);th+=k*h;x+=Math.cos(th)*h;y+=Math.sin(th)*h;q.push([x,y])}
+    const qe=[x,y];for(let z=.01;z<=9;z+=.01)q.push([qe[0]+z,qe[1]]);
+    const con=track(q,[0,0],qe,'constant');
+    return{circle,kan,con}}
+  return{get:()=>cache||(cache=build()),at,g,ds}})();
+
+/* single rider through one loop: returns time series, entry aligned at t = 0 */
+function rideLoop(T,v0,pre,post){const g=RC.g,ds=T.ds,y0=T.y[T.iE],sE=T.iE*ds,sX=T.iX*ds,dt=.002;
+  let s=sE-v0*pre,t=-pre;const out={t:[],s:[],G:[],v:[]};
+  while(s<sX+post*v0&&out.t.length<20000){const i=clamp(Math.round(s/ds),0,T.n-1),v2=v0*v0-2*g*(T.y[i]-y0);if(v2<=0)break;const v=Math.sqrt(v2);
+    out.t.push(t);out.s.push(s);out.v.push(v);out.G.push((v2*T.k[i]+g*Math.cos(T.th[i]))/g);s+=v*dt;t+=dt}
+  return out}
+
+D['coaster-loops']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note">side views to scale · one rider each</span></div>
+    <canvas data-k="tr" class="cv-wide" role="img" aria-label="The three loops side by side at real scale with a rider on each"></canvas>
+    <div class="legend"><span><i style="background:var(--c3)"></i>Circle · Flip Flap 1895</span><span><i style="background:var(--blue)"></i>Clothoid · Kanonen fit</span><span><i style="background:var(--accent)"></i>Constant aₙ = 2 g</span></div>
+    <canvas data-k="ch" class="cv-chart" role="img" aria-label="g-force felt through the seat against time for each loop"></canvas>
+    <div class="controls"><div class="ctl"><span class="ctl-l"><span>Animation</span></span><div class="btnrow"><button class="btn" type="button" data-k="pp">Pause</button></div></div>${slider('t','Time from loop entry',-0.15,6,0.01,-0.15)}</div>
+    <div style="overflow-x:auto"><table class="mini"><thead><tr><th>Loop</th><th>Entry speed</th><th>Jump at entry</th><th>Peak</th><th>At the top</th><th>Fastest change</th></tr></thead><tbody data-k="tb"></tbody></table></div>
+  </div>`;
+  const U=bind(host),cv=U.el('tr'),ch=U.el('ch'),tS=U.el('t'),pp=U.el('pp');
+  const T=RC.get(),g=RC.g;
+  const kTopY=Math.max(...T.kan.y),kanV=Math.sqrt(8.43*8.43+2*g*(kTopY-T.kan.y[T.kan.iE])); // crosses the top at 8.43 m/s, the report's front-seat speed
+  const L=[{T:T.circle,v0:15.65,col:'--c3',name:'Circle',sub:'r = 3.81 m'},{T:T.kan,v0:kanV,col:'--blue',name:'Clothoid',sub:'Kanonen fit'},{T:T.con,v0:15,col:'--accent',name:'Constant aₙ',sub:'2 g, our design'}];
+  let tEnd=0;L.forEach(o=>{o.r=rideLoop(o.T,o.v0,.15,.15);tEnd=Math.max(tEnd,o.r.t[o.r.t.length-1])});tS.max=tEnd.toFixed(2);
+  // stats
+  L.forEach(o=>{const r=o.r,n=r.t.length;let i0=r.t.findIndex(t=>t>=0),pk=-9,top=0,ymax=-1e9,rate=0,inst=false;
+    for(let i=0;i<n;i++){pk=Math.max(pk,r.G[i]);const y=RC.at(o.T,o.T.y,r.s[i]);if(y>ymax){ymax=y;top=r.G[i]}if(i){const d=Math.abs(r.G[i]-r.G[i-1]);if(d>.25)inst=true;else rate=Math.max(rate,d/.002)}}
+    o.jump=r.G[Math.min(n-1,i0+2)]-r.G[Math.max(0,i0-2)];o.pk=pk;o.top=top;o.rate=inst?'instant':`${fmt(rate,1)} g/s`});
+  U.el('tb').innerHTML=L.map(o=>`<tr><td><span style="color:var(${o.col})">●</span> ${o.name}</td><td class="num">${fmt(o.v0,1)} m/s</td><td class="num">${sgn(o.jump,2)} g</td><td class="num">${fmt(o.pk,2)} g</td><td class="num">${fmt(o.top,2)} g</td><td class="num">${o.rate}</td></tr>`).join('');
+  let t=-.15;const sAt=(o,t)=>{const r=o.r,i=clamp(Math.round((t-r.t[0])/.002),0,r.t.length-1);return i};
+  function draw(){U.out('t',`${t>=0?'+':'−'}${fmt(Math.abs(t),2)} s`);
+    const {c,w,h}=fit(cv),ink=css('--ink'),mut=css('--muted'),ln=css('--line');
+    // layout: entry heights aligned, loops side by side
+    const boxes=L.map(o=>{const Tk=o.T,y0=Tk.y[Tk.iE];let x0=1e9,x1=-1e9,y1=0;const a=Math.max(0,Tk.iE-Math.round(3.5/Tk.ds)),b=Math.min(Tk.n-1,Tk.iX+Math.round(3.5/Tk.ds));
+      for(let i=a;i<=b;i+=5){x0=Math.min(x0,Tk.x[i]);x1=Math.max(x1,Tk.x[i]);y1=Math.max(y1,Tk.y[i]-y0)}return{a,b,x0,x1,y0,y1}});
+    const gap=2.5,W=boxes.reduce((s,b)=>s+b.x1-b.x0,0)+gap*2,Hm=Math.max(...boxes.map(b=>b.y1)),pad=10,lab=30,sc=Math.min((w-2*pad)/W,(h-pad-lab-14)/Hm);
+    let ox=(w-W*sc)/2;const base=h-lab;
+    L.forEach((o,j)=>{const b=boxes[j],Tk=o.T,X=x=>ox+(x-b.x0)*sc,Y=y=>base-(y-b.y0)*sc,col=css(o.col);
+      c.strokeStyle=ln;c.lineWidth=1;c.beginPath();c.moveTo(X(b.x0)-4,base+3);c.lineTo(X(b.x1)+4,base+3);c.stroke();
+      const pts=[];for(let i=b.a;i<=b.b;i+=3)pts.push([X(Tk.x[i]),Y(Tk.y[i])]);line(c,pts,col,2.2);
+      txt(c,o.name,X((b.x0+b.x1)/2),base+16,{align:'center',color:ink,size:11.5});txt(c,o.sub,X((b.x0+b.x1)/2),base+28,{align:'center',size:10.5});
+      const i=sAt(o,t),s=o.r.s[i],k=clamp(Math.round(s/Tk.ds),0,Tk.n-1),px=X(Tk.x[k]),py=Y(Tk.y[k]),th=Tk.th[k],ix=-Math.sin(th),iy=-Math.cos(th);
+      dot(c,px+ix*5,py+iy*5,5.5,col,css('--surface'),2);
+      const G=o.r.G[i];txt(c,`${fmt(G,1)} g`,px+ix*21,py+iy*21+4,{align:'center',color:ink,weight:500});
+      ox+=(b.x1-b.x0+gap)*sc});
+    // chart
+    const C=fit(ch),P=plot(C.c,C.w,C.h,{x:[-.15,tEnd],y:[-1,8],xt:ticks(0,tEnd,6),yt:[0,2,4,6,8],xf:v=>v.toFixed(1),yf:v=>v+' g',xl:'time from loop entry (s)',yl:'felt through the seat'});
+    P.clip(()=>{line(C.c,[[P.X(0),P.y1],[P.X(0),P.y0]],ln,1,[3,3]);L.forEach(o=>{const r=o.r,pts=[];for(let i=0;i<r.t.length;i+=3)pts.push([P.X(r.t[i]),P.Y(r.G[i])]);line(C.c,pts,css(o.col),2)})});
+    const x=P.X(t);line(C.c,[[x,P.y1],[x,P.y0]],ink,1);L.forEach(o=>{const i=sAt(o,t);dot(C.c,x,P.Y(o.r.G[i]),4,css(o.col),css('--surface'))})}
+  let hold=0;
+  const loop=K.loop(cv,dt=>{if(t>=tEnd){hold+=dt;if(hold>1.2){hold=0;t=-.15}}else t=Math.min(tEnd,t+dt);tS.value=t;draw()});
+  const sync=()=>{pp.textContent=loop.playing?'Pause':'Play'};sync();
+  pp.addEventListener('click',()=>{loop.playing?loop.pause():loop.play();sync()});
+  U.on('t',()=>{t=+tS.value;loop.pause();sync();draw()});
+  K.redraw(draw);draw();
+};
+
+D['coaster-seat']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note">Kanonen fit · 20 point masses, 9.5 m train</span></div>
+    <canvas data-k="tr" class="cv-wide" role="img" aria-label="The Kanonen loop with the train; the chosen seat is highlighted"></canvas>
+    <canvas data-k="ch" class="cv-chart" role="img" aria-label="g-force at the top of the loop for each seat"></canvas>
+    <div class="legend"><span><i style="background:var(--accent)"></i>felt through the seat (negative = lifted against the restraint)</span><span><i style="background:var(--muted)"></i>|a| / g, the report's measure</span></div>
+    <div class="controls">${slider('seat','Seat',1,20,1,1)}<div class="ctl"><span class="ctl-l"><span>Animation</span></span><div class="btnrow"><button class="btn" type="button" data-k="pp">Pause</button></div></div></div>
+    ${readout([['v','Speed over the top'],['G','Felt at the top'],['A','|a| / g'],['at','Along the track']])}
+  </div>`;
+  const U=bind(host),cv=U.el('tr'),ch=U.el('ch'),pp=U.el('pp');
+  const T=RC.get().kan,g=RC.g,ds=T.ds,N=20,SP=.5;
+  let iTop=0;for(let i=0;i<T.n;i++)if(T.y[i]>T.y[iTop])iTop=i;const sTop=iTop*ds,kTop=T.k[iTop];
+  const Y=s=>RC.at(T,T.y,s),SIN=s=>Math.sin(RC.at(T,T.th,s));
+  const U_=sf=>{let u=0;for(let j=0;j<N;j++)u+=g*Y(sf-j*SP);return u/N};
+  function pass(E){let t=0,s=sTop;while(s<sTop+(N-1)*SP){const v2=2*(E-U_(s));if(v2<=0)return 1e9;s+=Math.sqrt(v2)*.002;t+=.002}return t}
+  let lo=U_(sTop)+.01,hi=lo+2000;for(let i=0;i<50;i++){const m=(lo+hi)/2;pass(m)>1.3?lo=m:hi=m}const E=(lo+hi)/2;
+  const seats=Array.from({length:N},(_,j)=>{const sf=sTop+j*SP,v2=2*(E-U_(sf));let st=0;for(let q=0;q<N;q++)st+=SIN(sf-q*SP);const at=-g*st/N,an=v2*kTop;
+    return{v:Math.sqrt(v2),at,felt:(an-g)/g,A:Math.hypot(an,at)/g}});
+  const s0=T.iE*ds-1,s1=T.iX*ds+(N-1)*SP+1;let sf=s0,hold=0,QP=null;
+  function draw(){const j=U.val('seat')-1,st=seats[j];U.out('seat',`${j+1}${j===0?' · front':j===N-1?' · back':j===9||j===10?' · middle':''}`);
+    U.set('v',`${fmt(st.v,2)} m/s`);U.set('G',`${sgn(st.felt,2)} g`);U.set('A',`${fmt(st.A,2)} g`);U.set('at',`${sgn(st.at/g,2)} g`);
+    const {c,w,h}=fit(cv),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),acc=css('--accent'),surf=css('--surface');
+    const a=Math.max(0,T.iE-Math.round(6/ds)),b=Math.min(T.n-1,T.iX+Math.round(6/ds));let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(let i=a;i<=b;i+=5){x0=Math.min(x0,T.x[i]);x1=Math.max(x1,T.x[i]);y0=Math.min(y0,T.y[i]);y1=Math.max(y1,T.y[i])}
+    const sc=Math.min((w-20)/(x1-x0),(h-36)/(y1-y0)),ox=(w-(x1-x0)*sc)/2,X=x=>ox+(x-x0)*sc,Yp=y=>h-14-(y-y0)*sc;
+    const pts=[];for(let i=a;i<=b;i+=3)pts.push([X(T.x[i]),Yp(T.y[i])]);line(c,pts,mut,2.2);
+    c.save();c.setLineDash([2,4]);line(c,[[X(x0),Yp(T.y[iTop])],[X(x1),Yp(T.y[iTop])]],ln,1);c.restore();txt(c,'top',X(x1),Yp(T.y[iTop])-5,{align:'right'});
+    const P=[];for(let q=0;q<N;q++){const s=sf-q*SP,i=clamp(Math.round(s/ds),0,T.n-1),th=T.th[i];P.push([X(T.x[i])-Math.sin(th)*4,Yp(T.y[i])-Math.cos(th)*4])}
+    line(c,P,ink,3);P.forEach((p,q)=>{if(q!==j)dot(c,p[0],p[1],q===0?4:3,q===0?ink:surf,ink,1.2)});dot(c,P[j][0],P[j][1],6.5,acc,surf,2);
+    const v=Math.sqrt(Math.max(0,2*(E-U_(sf))));txt(c,`${fmt(v,1)} m/s`,w-8,16,{align:'right',color:ink});
+    // chart
+    const C=fit(ch),Q=QP=plot(C.c,C.w,C.h,{x:[.5,N+.5],y:[-.5,1.75],xt:[1,5,10,15,20],yt:[-.5,0,.5,1,1.5],xf:v=>v===1?'1 front':v===20?'20 back':String(v),yf:v=>v.toFixed(1)+' g',xl:'seat',yl:'at the top of the loop'});
+    Q.clip(()=>{line(C.c,[[Q.x0,Q.Y(0)],[Q.x1,Q.Y(0)]],mut,1);line(C.c,seats.map((s,q)=>[Q.X(q+1),Q.Y(s.A)]),mut,2,[5,4]);line(C.c,seats.map((s,q)=>[Q.X(q+1),Q.Y(s.felt)]),acc,2.2);
+      seats.forEach((s,q)=>dot(C.c,Q.X(q+1),Q.Y(s.felt),q===j?5.5:2.5,acc,q===j?surf:null,2))});
+    line(C.c,[[Q.X(j+1),Q.y1],[Q.X(j+1),Q.y0]],ink,1)}
+  const loop=K.loop(cv,dt=>{if(sf>=s1){hold+=dt;if(hold>.8){hold=0;sf=s0}}else{const v=Math.sqrt(Math.max(.5,2*(E-U_(sf))));sf=Math.min(s1,sf+v*dt)}draw()});
+  const sync=()=>{pp.textContent=loop.playing?'Pause':'Play'};sync();
+  pp.addEventListener('click',()=>{loop.playing?loop.pause():loop.play();sync()});
+  U.on('seat',()=>{if(!loop.playing){sf=sTop+(U.val('seat')-1)*SP}draw()});
+  ch.addEventListener('pointerdown',e=>{if(!QP)return;const r=ch.getBoundingClientRect(),px=e.clientX-r.left;const q=clamp(Math.round(.5+(px-QP.x0)/(QP.x1-QP.x0)*N),1,N);U.setVal('seat',q);if(!loop.playing)sf=sTop+(q-1)*SP;draw()});
+  if(K.reduce)sf=sTop;K.redraw(draw);draw();
+};
+
+/* ---------------------------------------------------------------------
+   SPACE ELEVATOR · ascent profile and passenger loads (paper §IV).
+   Stage 1: jerk 7 m/s³ up to 100 m/s². Stage 2: 100 m/s² to 10 km.
+   Stage 3: constant 1352.7 m/s until r_close, where V(r_close) + v²/2 = V(r_GEO)
+   with V(r) = -GM/r - ω²r²/2 (rotating frame). Stage 4: engines off, coast
+   (RK4) to the station. Rocket: Hohmann transfer, half the period.
+   --------------------------------------------------------------------- */
+const SE=(function(){let c=null;function build(){
+  const GM=3.986004418e14,R=6.371e6,w=TAU/86164.1,g=9.8,rG=Math.cbrt(GM/(w*w));const V=r=>-GM/r-.5*w*w*r*r,acc=r=>-GM/(r*r)+w*w*r;
+  const t1=100/7,v1=3.5*t1*t1,h1=7/6*t1**3,v2=Math.sqrt(v1*v1+2*100*(1e4-h1)),t2=(v2-v1)/100,t12=t1+t2;
+  let lo=R,hi=rG;for(let i=0;i<100;i++){const m=(lo+hi)/2;V(m)+v2*v2/2<V(rG)?lo=m:hi=m}const rc=(lo+hi)/2,t3=(rc-(R+1e4))/v2;
+  const co=[[0,rc,v2]];let r=rc,v=v2,t=0;const h=5;
+  while(rG-r>15e3&&t<2e5){const k1v=acc(r),k1r=v,k2v=acc(r+h/2*k1r),k2r=v+h/2*k1v,k3v=acc(r+h/2*k2r),k3r=v+h/2*k2v,k4v=acc(r+h*k3r),k4r=v+h*k3v;
+    r+=h/6*(k1r+2*k2r+2*k3r+k4r);v+=h/6*(k1v+2*k2v+2*k3v+k4v);t+=h;co.push([t,r,v])}
+  const t4=t,tEnd=t12+t3+t4,a=(rG+R)/2,Tt=TAU*Math.sqrt(a**3/GM);
+  function at(T){if(T<t1)return{r:R+7/6*T**3,v:3.5*T*T,a:7*T,st:1};
+    if(T<t12){const u=T-t1;return{r:R+h1+v1*u+50*u*u,v:v1+100*u,a:100,st:2}}
+    if(T<t12+t3)return{r:R+1e4+v2*(T-t12),v:v2,a:0,st:3};
+    if(T<tEnd){const u=T-t12-t3,i=Math.min(co.length-2,Math.floor(u/h)),f=(u-co[i][0])/h;return{r:lerp(co[i][1],co[i+1][1],f),v:lerp(co[i][2],co[i+1][2],f),a:acc(lerp(co[i][1],co[i+1][1],f)),st:4}}
+    return{r:rG,v:0,a:0,st:5}}
+  function felt(T,s){const ge=GM/(s.r*s.r)-w*w*s.r;return s.st<=2?(s.a+ge)/g:s.st===3?ge/g:0}
+  return{GM,R,w,g,rG,V,t1,t12,t3,t4,tEnd,rc,v2,at,felt,a,e:(rG-R)/(rG+R),Tt}}
+  return{get:()=>c||(c=build())}})();
+
+D['elevator-climb']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note" data-k="st">Stage 1 of 4</span></div>
+    <canvas data-k="sc" class="cv-wide" role="img" aria-label="Earth, the tether to geostationary orbit, the climber and a rocket on its transfer orbit"></canvas>
+    <canvas data-k="ch" class="cv-chart" role="img" aria-label="Effective potential along the tether with the climber's energy"></canvas>
+    <div class="legend"><span><i style="background:var(--muted)"></i>effective potential V(r)</span><span><i style="background:var(--accent)"></i>climber's energy</span><span><i style="background:var(--blue)"></i>rocket</span></div>
+    <div class="controls"><div class="ctl"><span class="ctl-l"><span>Animation</span></span><div class="btnrow"><button class="btn" type="button" data-k="pp">Play</button></div></div>${slider('u','Time',0,1000,1,0)}</div>
+    ${readout([['alt','Altitude'],['v','Climb speed'],['G','Passengers feel'],['rk','Rocket']])}
+    <div style="overflow-x:auto;margin-top:2px"><table class="mini"><thead><tr><th>Per trip, from the paper</th><th>Rocket</th><th>Elevator</th></tr></thead><tbody>
+      <tr><td>Energy per kg of payload</td><td class="num">1.06 × 10¹⁰ J</td><td class="num">3.70 × 10⁸ J</td></tr>
+      <tr><td>Trip time</td><td class="num">5.24 h</td><td class="num">≈ 19 h</td></tr>
+      <tr><td>Payload per trip</td><td class="num">2.67 × 10⁴ kg</td><td class="num">5.70 × 10⁷ kg</td></tr>
+      <tr><td>Payload per second</td><td class="num">0.708 kg/s</td><td class="num">813.5 kg/s</td></tr></tbody></table>
+      <p class="note" style="margin-top:6px">The theoretical minimum is 5.79 × 10⁷ J per kg. The rocket estimate assumes a Falcon Heavy (payload 1/55 of launch mass) and 30% engine efficiency.</p></div>
+  </div>`;
+  const U=bind(host),sc=U.el('sc'),ch=U.el('ch'),pp=U.el('pp'),uS=U.el('u');const M=SE.get();
+  const uToT=u=>u<=120?u/120*M.t12:M.t12+(u-120)/880*(M.tEnd-M.t12);
+  const stName=['','Stage 1 · jerk to 100 m/s²','Stage 2 · 100 m/s² to 10 km','Stage 3 · cruising at 1.35 km/s','Stage 4 · engines off, coasting','Docked at the station'];
+  const hms=t=>t<120?`${fmt(t,1)} s`:`${Math.floor(t/3600)} h ${String(Math.floor(t%3600/60)).padStart(2,'0')} min`;
+  // energy trace for the chart
+  const trace=[];for(let i=0;i<=600;i++){const T=uToT(i/600*1000),s=M.at(T);trace.push([T,s.r,M.V(s.r)+.5*s.v*s.v])}
+  function rocket(T){const tt=Math.min(T,M.Tt/2),Mn=TAU*tt/M.Tt;let E=Mn;for(let i=0;i<30;i++)E-= (E-M.e*Math.sin(E)-Mn)/(1-M.e*Math.cos(E));
+    const b=M.a*Math.sqrt(1-M.e*M.e);return{x:-(M.a*(Math.cos(E)-M.e)),y:-b*Math.sin(E),done:T>=M.Tt/2}}
+  function draw(){const u=+uS.value,T=uToT(u),s=M.at(T),R=M.R,rG=M.rG;
+    U.out('u',hms(T));U.el('st').textContent=stName[s.st];
+    U.set('alt',`${Math.round((s.r-R)/1e3).toLocaleString('en-US')} km`);U.set('v',s.v>=1000?`${fmt(s.v/1000,2)} km/s`:`${fmt(s.v,s.v<10?2:0)} m/s`);
+    U.set('G',s.st===5?'0 g (docked)':`${fmt(M.felt(T,s),s.st<=2?1:2)} g`);
+    const rk=rocket(T);U.set('rk',rk.done?'arrived at 5.2 h':`${Math.round((Math.hypot(rk.x,rk.y)-R)/1e3).toLocaleString('en-US')} km up`);
+    // scene (km)
+    const {c,w,h}=fit(sc),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),acc=css('--accent'),blue=css('--blue'),surf=css('--surface');
+    const x0=-11e6,x1=rG+9e6,y0=-18.6e6,y1=8.6e6,k=Math.min(w/(x1-x0),h/(y1-y0)),ox=(w-(x1-x0)*k)/2-x0*k,oy=(h-(y1-y0)*k)/2+y1*k,X=x=>ox+x*k,Y=y=>oy-y*k;
+    c.save();c.setLineDash([4,5]);c.strokeStyle=ln;c.beginPath();c.arc(X(0),Y(0),rG*k,-.55,.55);c.stroke();c.restore();
+    // rocket transfer orbit (lower half: prograde)
+    const tr=[];for(let i=0;i<=120;i++){const E=Math.PI*i/120,b=M.a*Math.sqrt(1-M.e*M.e);tr.push([X(-(M.a*(Math.cos(E)-M.e))),Y(-b*Math.sin(E))])}line(c,tr,blue,1.2,[5,4]);
+    dot(c,X(rk.x),Y(rk.y),4.5,blue,surf,1.5);txt(c,'rocket · Hohmann transfer',X((rG-R)/2),Y(-M.a*Math.sqrt(1-M.e*M.e))+16,{align:'center',color:blue});
+    // Earth
+    dot(c,X(0),Y(0),R*k,soft,mut,1.2);txt(c,'Earth',X(0),Y(0)+4,{align:'center',color:ink});
+    arrow(c,X(0)+R*k*.55,Y(0)-R*k*1.25,X(0)-R*k*.55,Y(0)-R*k*1.25,mut,1.2,6);
+    // tether, station, counterweight hint
+    line(c,[[X(R),Y(0)],[w,Y(0)]],ink,1.5);txt(c,'tether',X(R+6e6),Y(0)-8);
+    c.fillStyle=ink;c.fillRect(X(rG)-5,Y(0)-9,10,18);txt(c,'GEO station',X(rG),Y(0)-14,{align:'center',color:ink});txt(c,'35,786 km up',X(rG),Y(0)+24,{align:'center'});
+    txt(c,'counterweight at 90,000 km →',w-6,Y(0)+40,{align:'right'});
+    // climber
+    const cx=X(s.r);c.fillStyle=acc;c.fillRect(cx-5,Y(0)-6,10,12);c.strokeStyle=surf;c.lineWidth=1.5;c.strokeRect(cx-5,Y(0)-6,10,12);
+    if(s.st===4)txt(c,'coasting',cx,Y(0)-14,{align:'center',color:acc});
+    if(M.rc&&s.st<4){c.save();c.globalAlpha=.6;line(c,[[X(M.rc),Y(0)-7],[X(M.rc),Y(0)+7]],acc,1.5);c.restore();txt(c,'engines off',X(M.rc),Y(0)+24,{align:'center',color:acc})}
+    // chart: V(r) and the climber's energy
+    const C=fit(ch),altMax=50e3,P=plot(C.c,C.w,C.h,{x:[0,altMax],y:[-64,-8],xt:[0,10e3,20e3,30e3,40e3,50e3],yt:[-60,-45,-30,-15],xf:v=>v?`${v/1e3}k`:'0',xl:'altitude (km)',yl:'energy per kg (MJ)'});
+    const VP=[];for(let i=0;i<=300;i++){const a=altMax*i/300;VP.push([P.X(a),P.Y(M.V(R+a*1e3)/1e6)])}
+    P.clip(()=>{line(C.c,VP,mut,2);const tp=trace.filter(p=>p[0]<=T).map(p=>[P.X((p[1]-R)/1e3),P.Y(p[2]/1e6)]);tp.push([P.X((s.r-R)/1e3),P.Y((M.V(s.r)+.5*s.v*s.v)/1e6)]);line(C.c,tp,acc,2)});
+    const gx=P.X((rG-R)/1e3);C.c.save();C.c.setLineDash([3,3]);line(C.c,[[gx,P.y1],[gx,P.y0]],ln,1);C.c.restore();txt(C.c,'GEO: the peak',gx+5,P.Y(M.V(rG)/1e6)-8);
+    const xr=P.X((s.r-R)/1e3),Vr=M.V(s.r)/1e6,Er=(M.V(s.r)+.5*s.v*s.v)/1e6;line(C.c,[[xr,P.Y(Vr)],[xr,P.Y(Math.min(-8,Er))]],acc,1.5,[2,2]);dot(C.c,xr,P.Y(Vr),4.5,acc,css('--surface'))}
+  const loop=K.loop(sc,dt=>{let u=+uS.value;u+=dt*(u<120?60:75);if(u>=1000){uS.value=1000;draw();sync(false);return false}uS.value=u;draw()},false);
+  const sync=on=>{pp.textContent=on?'Pause':(+uS.value>=1000?'Replay':'Play')};
+  loop.onstop=()=>sync(false);
+  pp.addEventListener('click',()=>{if(loop.playing){loop.pause();sync(false)}else{if(+uS.value>=1000)uS.value=0;loop.play();sync(true)}});
+  U.on('u',()=>{loop.pause();sync(false);draw()});
+  K.redraw(draw);draw();
+};
+
+D['elevator-fluid']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note">blood column, heart to feet ≈ 1 m</span></div>
+    <canvas data-k="cv" class="cv-wide" role="img" aria-label="Passenger in a fluid-filled cabin and a meter of the blood-pressure load"></canvas>
+    <div class="controls">${slider('a','Cabin acceleration',0,120,1,100)}${slider('rho','Liquid around the passenger',0,1100,5,0)}</div>
+    <div class="btnrow"><span class="note">Presets:</span><button class="btn" type="button" data-p="0,0">On the ground</button><button class="btn" type="button" data-p="100,0">Climb, in air</button><button class="btn" type="button" data-p="100,1000">Climb, in water</button><button class="btn" type="button" data-p="100,1050">Climb, blood-density liquid</button></div>
+    ${readout([['f','Felt acceleration'],['dp','Pressure across the body'],['x','Compared with standing on Earth']])}
+    <div class="status" data-k="st" role="status"></div>
+  </div>`;
+  const U=bind(host),cv=U.el('cv'),RB=1050,g=9.8,Lb=1.02,P0=RB*g*Lb;
+  const zones=[[-1,0,'--blue','blood pushed toward the head','toward head'],[0,1,'--good','easier than standing on Earth','easier'],[1,3,'--ink','heavy but manageable','heavy'],[3,5,'--accent','grey-out likely','grey-out'],[5,12,'--warn','blackout likely','blackout']];
+  function draw(){const a=U.val('a'),rho=U.val('rho'),ap=a+g,dp=(RB-rho)*ap*Lb,x=dp/P0;
+    U.out('a',`${a} m/s²`);U.out('rho',rho<5?'air (≈ 0)':`${rho} kg/m³`);
+    U.set('f',`${fmt(ap/g,1)} g`);U.set('dp',`${fmt(dp/1000,1)} kPa`);U.set('x',`${fmt(x,2)} ×`);
+    const z=zones.find(q=>x>=q[0]&&x<q[1])||(x<0?zones[0]:zones[4]);const st=U.el('st');st.className='status'+(x>3||x<0?' bad':x<=1?' good':'');
+    st.textContent=`${x<0?'Reversed':'Load'} ${fmt(Math.abs(x),2)}× the ground value: ${z[3]}. ${rho>0?`The liquid pushes back with ${fmt(rho*ap*Lb/1000,1)} kPa of its own pressure gradient.`:'Air is too thin to help.'}`;
+    const {c,w,h}=fit(cv),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),surf=css('--surface'),blue=css('--blue');
+    // cabin
+    const cw=Math.min(w*.32,h*.62),chh=h*.82,cx=w*.28,cy=h*.5,x0=cx-cw/2,y0=cy-chh/2;
+    c.save();c.beginPath();c.roundRect?c.roundRect(x0,y0,cw,chh,cw*.18):c.rect(x0,y0,cw,chh);c.fillStyle=soft;c.fill();
+    if(rho>5){c.globalAlpha=.12+.5*rho/1100;c.fillStyle=blue;c.fill();c.globalAlpha=1}
+    c.lineWidth=2;c.strokeStyle=ink;c.stroke();c.restore();
+    if(rho>5){c.save();c.globalAlpha=.5;for(let i=0;i<9;i++){const bx=x0+cw*(.15+.7*((i*37)%9)/9),by=y0+chh*(.12+.76*((i*53)%9)/9);dot(c,bx,by,2.5,null,blue,1)}c.restore()}
+    // passenger (upright)
+    const s=chh/1.95,hx=cx,hy=y0+chh*.17;dot(c,hx,hy,s*.11,surf,ink,2);
+    line(c,[[hx,hy+s*.11],[hx,hy+s*.75]],ink,Math.max(3,s*.12));line(c,[[hx,hy+s*.3],[hx-s*.22,hy+s*.62]],ink,Math.max(2,s*.06));line(c,[[hx,hy+s*.3],[hx+s*.22,hy+s*.62]],ink,Math.max(2,s*.06));
+    line(c,[[hx,hy+s*.75],[hx-s*.14,hy+s*1.38]],ink,Math.max(2,s*.08));line(c,[[hx,hy+s*.75],[hx+s*.14,hy+s*1.38]],ink,Math.max(2,s*.08));
+    // net push on the blood column
+    const L=Math.min(chh*.42,Math.abs(x)*chh*.07),col=css(z[2]),ax=cx+cw*.33;if(Math.abs(x)>.02)arrow(c,ax,cy-(x>0?L/2:-L/2),ax,cy+(x>0?L/2:-L/2),col,3,10);
+    txt(c,'blood',ax+8,cy+4,{color:col});
+    arrow(c,x0-18,y0+chh*.75,x0-18,y0+chh*.25,mut,1.5,7);txt(c,`a = ${a} m/s²`,x0-24,y0+chh*.2-6,{align:'center'});
+    // meter
+    const narrow=w<560,mx=w*(narrow?.6:.64),mw=Math.min(36,w*.06),my0=h*.08,my1=h*.92,V=v=>my1-(v+1)/13*(my1-my0);
+    zones.forEach(q=>{c.fillStyle=css(q[2]);c.globalAlpha=.22;c.fillRect(mx,V(q[1]),mw,V(q[0])-V(q[1]));c.globalAlpha=1;
+      txt(c,narrow?q[4]:q[3],mx+mw+8,(V(q[0])+V(q[1]))/2+4,{color:q[2]==='--ink'?mut:css(q[2]),size:narrow?10:11})});
+    c.strokeStyle=ink;c.lineWidth=1.5;c.strokeRect(mx,my0,mw,my1-my0);[0,1,3,5,12].forEach(v=>{line(c,[[mx-5,V(v)],[mx,V(v)]],ink,1);txt(c,v+'×',mx-8,V(v)+4,{align:'right'})});
+    const yv=V(clamp(x,-1,12));c.fillStyle=ink;c.beginPath();c.moveTo(mx-2,yv);c.lineTo(mx-12,yv-6);c.lineTo(mx-12,yv+6);c.closePath();c.fill();line(c,[[mx,yv],[mx+mw,yv]],ink,3)}
+  U.on('a',draw);U.on('rho',draw);
+  host.querySelectorAll('[data-p]').forEach(b=>b.addEventListener('click',()=>{const [a,r]=b.dataset.p.split(',');U.setVal('a',a);U.setVal('rho',r);draw()}));
+  K.redraw(draw);draw();
+};
+
+/* ---------------------------------------------------------------------
+   REDISCOVER CREATIVITY · the design-thinking cycle, stage by stage, from
+   the team's documentation; the flow chart places the test sessions by
+   what we observed (qualitative, not measured).
+   --------------------------------------------------------------------- */
+D['creativity-flow']=function(host,K){
+  const ST=[
+    {n:'Empathize',did:'Met our client, a 7-year-old, in a park. We talked about his week, school and hobbies, played basketball and looked at a model boat in a fountain together.',
+      saw:'He loves Lego, tanks and remote-control toys, and wants to build a 1,000-piece tank set next. He finds maths boring. Shooting hoops, he kept trying new strategies.',me:'Led the conversation in a peer-like style and kept it positive.'},
+    {n:'Define',did:'Turned the interview into six problem statements, for example: he needs interdisciplinary learning that connects his interest in tanks with his studies.',
+      saw:'Each of us spotted different needs: knowledge, motivation, competition, goal-setting.',me:'Wrote problem statements 2 and 3: he needs help turning ideas into working builds, and with scaffolding his age is no barrier to advanced knowledge.'},
+    {n:'Ideate',did:'Brainstormed for each statement: a tank maths story, a maths hunt at a transport museum, mentors and advanced kits, mini-competitions, weekly goals.',
+      saw:'The strongest ideas pointed to one hands-on project built around his tanks.',me:'Proposed one long project with a competition at the end.'},
+    {n:'Prototype I',did:'Planned a project-based activity: design a cannon for a Lego tank in building software, research for two weeks, then build it and hold a launch contest.',
+      saw:'The plan followed project-based-learning stages: question, plan, research, produce, improve, present.',me:'Turned the plan into a stage-by-stage experience map.'},
+    {n:'Test I',did:'A two-hour session: an entry video, the driving question "How do we build a controllable cannon that fires, on a Lego tank base?", mechanical and electrical lessons, software design and a rough prototype.',
+      saw:'The tank video thrilled him and he drew the mechanisms, but the long driving question and the new concepts confused him. Parts were too hard, others not engaging enough.',me:'Designed most of the session, bought the materials, and taught the software-design, rough-prototype and research parts.',pts:[0,1]},
+    {n:'Prototype II',did:'Went back to empathy with what we had learned and amended the problem statement around self-efficacy and sharing his work. Switched to step-by-step help: we show, he tries with help, he does it alone.',
+      saw:'Flow theory explained the frustration: the challenge had been far above his skill.',me:'',pts:[0,1]},
+    {n:'Test II',did:'Dropped the fixed goal and the competition. One broad goal instead: finish the cannon with motors and mount it on the tank, with help given only when needed.',
+      saw:'He destroyed and rebuilt his cannon again and again in a state of flow, found and fixed problems himself, and compared his tank with the robots at a contest.',me:'Built alongside him as a friend and brought him to a live robot contest.',pts:[0,1,2]}];
+  const PTS=[['Test I · new concepts',.28,.84],['Test I · hands-on',.46,.6],['Test II · rebuilding',.64,.7]];
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Walkthrough</span><span class="note" data-k="no"></span></div>
+    <div class="stepper" role="group" aria-label="Design-thinking stages">${ST.map((s,i)=>`<button type="button" data-i="${i}" aria-pressed="${i===0}">${i+1}. ${s.n}</button>`).join('')}</div>
+    <div class="split">
+      <div class="stage" aria-live="polite" data-k="stage"></div>
+      <canvas data-k="cv" class="cv-sq" role="img" aria-label="Flow chart: challenge against skill, with the test sessions placed in it"></canvas>
+    </div>
+    <div class="btnrow"><button class="btn" type="button" data-k="prev">← Previous</button><button class="btn" type="button" data-k="next">Next →</button><span class="note">Chart is qualitative, placed from our session notes.</span></div>
+  </div>`;
+  const U=bind(host),cv=U.el('cv');let cur=0;
+  function show(i){cur=clamp(i,0,ST.length-1);const s=ST[cur];
+    host.querySelectorAll('.stepper button').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.i===cur)));
+    U.el('stage').innerHTML=`<h4>${s.n}</h4><p><b>What we did.</b> ${s.did}</p><p><b>What we saw.</b> ${s.saw}</p>${s.me?`<p class="who"><b>My part.</b> ${s.me}</p>`:''}`;
+    U.el('no').textContent=`Stage ${cur+1} of ${ST.length}`;U.el('prev').disabled=cur===0;U.el('next').disabled=cur===ST.length-1;draw()}
+  function draw(){const {c,w,h}=fit(cv),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),good=css('--good'),acc=css('--accent'),warn=css('--warn'),blue=css('--blue');
+    const pl=34,pb=30,pt=12,pr=10,X=v=>pl+v*(w-pl-pr),Y=v=>h-pb-v*(h-pb-pt);
+    c.fillStyle=good;c.globalAlpha=.14;c.beginPath();c.moveTo(X(0),Y(.16));c.lineTo(X(.84),Y(1));c.lineTo(X(1),Y(1));c.lineTo(X(1),Y(.84));c.lineTo(X(.16),Y(0));c.lineTo(X(0),Y(0));c.closePath();c.fill();c.globalAlpha=1;
+    c.strokeStyle=ln;c.lineWidth=1;c.strokeRect(X(0),Y(1),X(1)-X(0),Y(0)-Y(1));
+    txt(c,'anxiety',X(.08),Y(.9),{color:warn,size:12,sans:true});txt(c,'boredom',X(.92),Y(.08),{color:blue,size:12,sans:true,align:'right'});
+    c.save();c.translate(X(.55),Y(.55));c.rotate(-Math.atan2(Y(0)-Y(1),X(1)-X(0)));txt(c,'flow channel',0,-6,{color:good,size:12,sans:true,align:'center'});c.restore();
+    txt(c,'skill →',X(1),h-8,{align:'right'});c.save();c.translate(12,Y(1));c.rotate(-Math.PI/2);txt(c,'challenge →',0,0,{align:'right'});c.restore();
+    const on=ST[cur].pts||[];if(on.length>1){const a=PTS[on[on.length-2]],b=PTS[on[on.length-1]];arrow(c,X(a[1]),Y(a[2]),X(b[1])-6,Y(b[2])+3,mut,1.5,7)}
+    on.forEach((k,j)=>{const p=PTS[k],last=j===on.length-1;dot(c,X(p[1]),Y(p[2]),last?6:4.5,last?acc:css('--surface'),last?css('--surface'):ink,2);
+      txt(c,p[0],X(p[1])+(p[1]>.6?-10:10),Y(p[2])+(p[2]>.8?16:-8),{align:p[1]>.6?'right':'left',color:ink,size:11})});
+    if(!on.length)txt(c,'The test sessions appear here from stage 5.',X(.5),Y(.5)+4,{align:'center',size:11})}
+  host.querySelector('.stepper').addEventListener('click',e=>{const b=e.target.closest('button');if(b)show(+b.dataset.i)});
+  U.el('prev').addEventListener('click',()=>show(cur-1));U.el('next').addEventListener('click',()=>show(cur+1));
+  K.redraw(draw);show(0);
+};
+
+/* ---------------------------------------------------------------------
+   TARGET-TRACKING VEHICLE · camera → color mask → blob → gimbal + drive.
+   A 160×120 camera (70° wide, 14 cm up, tilted 18° down) is ray-traced from
+   the vehicle's pose each frame. Pixels pass the mask if their hue is within
+   14° of red with saturation ≥ 0.5 and value ≥ 0.25 (the HSV threshold the
+   OpenMV pipeline used). The blob's centroid steers the pan servo (≤ 30°/s);
+   its size gives the distance; the mecanum base drives to the chosen slot
+   0.3 m from the ball at up to 0.3 m/s.
+   --------------------------------------------------------------------- */
+D['vision-track']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note" data-k="state">tracking</span></div>
+    <div class="vt">
+      <div class="vt-cam"><figure><canvas data-k="cam" class="cv-cam" role="img" aria-label="What the onboard camera sees"></canvas><figcaption class="capline">camera · 160 × 120</figcaption></figure>
+        <figure><canvas data-k="mask" class="cv-cam" role="img" aria-label="Pixels that pass the red color threshold"></canvas><figcaption class="capline">mask: red, saturated, bright</figcaption></figure></div>
+      <canvas data-k="top" class="vt-top" role="img" aria-label="Top view of the arena with the ball, the vehicle and its camera's field of view"></canvas>
+    </div>
+    <div class="controls">
+      ${slider('v','Ball speed',0,0.4,0.01,0.15)}
+      ${seg('mode','Ball',[['auto','Moves by itself'],['drag','Drag it']],'auto')}
+      <div class="ctl"><span class="ctl-l"><span>Where the vehicle waits</span></span><div class="compass" role="group" aria-label="Position relative to the ball">
+        ${[['NW',-1,1],['N',0,1],['NE',1,1],['W',-1,0],null,['E',1,0],['SW',-1,-1],['S',0,-1],['SE',1,-1]].map(o=>o?`<button type="button" data-slot="${o[1]},${o[2]}" aria-pressed="${o[0]==='S'}" aria-label="${o[0]} of the ball">${o[0]}</button>`:'<span class="c" aria-hidden="true">●</span>').join('')}</div></div>
+    </div>
+    ${readout([['d','Distance (est. / true)'],['pan','Gimbal pan'],['on','Target in view'],['err','Off its slot']])}
+    <div class="btnrow"><button class="btn" type="button" data-k="reset">Reset</button><span class="note" data-k="hint">Drag in the top view to move the ball.</span></div>
+  </div>`;
+  const U=bind(host),cam=U.el('cam'),mk=U.el('mask'),top=U.el('top');
+  const FW=160,FH=120,FOV=70*Math.PI/180,F=FW/2/Math.tan(FOV/2),HC=.14,TILT=18*Math.PI/180,BR=.035,AMIN=150,VMAX=.3,PANR=30*Math.PI/180;
+  const off=document.createElement('canvas');off.width=FW;off.height=FH;const oc=off.getContext('2d'),img=oc.createImageData(FW,FH);
+  const moff=document.createElement('canvas');moff.width=FW;moff.height=FH;const mc=moff.getContext('2d'),mimg=mc.createImageData(FW,FH);
+  const PA=new Float32Array(FW*FH),PB=new Float32Array(FW*FH);for(let j=0;j<FH;j++)for(let i=0;i<FW;i++){PA[j*FW+i]=(i+.5-FW/2)/F;PB[j*FW+i]=(FH/2-j-.5)/F}
+  const BOX=[{a:[.55,.5,0],b:[.78,.7,.16],c:[156,122,84]},{a:[-.82,.42,0],b:[-.62,.62,.24],c:[47,95,160]},{a:[-.62,-.74,0],b:[-.5,-.62,.12],c:[226,206,70]},{a:[.42,-.8,0],b:[.7,-.66,.05],c:[60,140,90]}];
+  const LD=[.45,-.35,.82];
+  let s,mode='auto',slot=[0,-1],held=false,frame=0,last=null;
+  function init(){s={bx:0,by:0,u:0,trail:[],x:0,y:-.36,psi:Math.PI/2,phi:0,vx:0,vy:0,est:null,seen:0,lost:0,state:'track',sweep:1,tOn:0,tAll:0,ex:0,ey:0}}
+  const ballAt=u=>[.62*Math.sin(u),.42*Math.sin(2*u)];
+  // ---- ray tracer ----
+  function render(){const yaw=s.psi+s.phi,ct=Math.cos(TILT),st=Math.sin(TILT),cy=Math.cos(yaw),sy=Math.sin(yaw);
+    const Fx=cy*ct,Fy=sy*ct,Fz=-st,Rx=sy,Ry=-cy,Ux=cy*st,Uy=sy*st,Uz=ct,ox=s.x+Math.cos(s.psi)*.06,oy=s.y+Math.sin(s.psi)*.06,oz=HC,d=img.data;
+    const bx=s.bx,by=s.by,bz=BR;
+    for(let p=0,q=0;p<FW*FH;p++,q+=4){const a=PA[p],b=PB[p],dx=Fx+a*Rx+b*Ux,dy=Fy+a*Ry+b*Uy,dz=Fz+b*Uz;
+      let t=1e9,r=200,g=204,bl=208;
+      // floor
+      if(dz<0){const tf=-oz/dz,hx=ox+tf*dx,hy=oy+tf*dy;if(Math.abs(hx)<=1&&Math.abs(hy)<=1){t=tf;const gx=Math.abs(hx*4-Math.round(hx*4)),gy=Math.abs(hy*4-Math.round(hy*4)),ln=(gx<.035||gy<.035)?.82:1,fog=1/(1+tf*.25);
+        r=150*ln*fog+40;g=146*ln*fog+40;bl=138*ln*fog+40}}
+      // walls
+      for(let k=0;k<4;k++){const ax=k<2?0:1,sg=k%2?-1:1,dv=ax?dy:dx,ov=ax?oy:ox;if(dv*sg<=0)continue;const tw=(sg-ov)/dv;if(tw<=0||tw>=t)continue;
+        const hz=oz+tw*dz,hu=(ax?ox+tw*dx:oy+tw*dy);if(Math.abs(hu)<=1&&hz>=0){t=tw;const sh=hz<=.3?(ax?182:196):214;r=sh;g=sh+2;bl=sh+6}}
+      // boxes
+      for(let k=0;k<BOX.length;k++){const B=BOX[k];let t0=0,t1=t,nAx=-1;let ok=true;const O=[ox,oy,oz],Dv=[dx,dy,dz];
+        for(let ax=0;ax<3;ax++){const inv=1/Dv[ax];let ta=(B.a[ax]-O[ax])*inv,tb=(B.b[ax]-O[ax])*inv;if(ta>tb){const z=ta;ta=tb;tb=z}if(ta>t0){t0=ta;nAx=ax}if(tb<t1)t1=tb;if(t0>t1){ok=false;break}}
+        if(ok&&t0>0&&t0<t){t=t0;const nl=nAx===2?LD[2]:nAx===0?Math.abs(LD[0]):Math.abs(LD[1]),sh=.55+.45*nl;r=B.c[0]*sh;g=B.c[1]*sh;bl=B.c[2]*sh}}
+      // ball
+      const lx=ox-bx,ly=oy-by,lz=oz-bz,B2=dx*lx+dy*ly+dz*lz,A2=dx*dx+dy*dy+dz*dz,C2=lx*lx+ly*ly+lz*lz-BR*BR,disc=B2*B2-A2*C2;
+      if(disc>0){const tb=(-B2-Math.sqrt(disc))/A2;if(tb>0&&tb<t){t=tb;const hx=ox+tb*dx-bx,hy=oy+tb*dy-by,hz=oz+tb*dz-bz,nl=Math.max(0,(hx*LD[0]+hy*LD[1]+hz*LD[2])/BR),sp=Math.pow(nl,18)*90;
+        r=200*(.35+.65*nl)+sp;g=22*(.35+.65*nl)+sp*.8;bl=26*(.35+.65*nl)+sp*.8}}
+      const n=(Math.random()-.5)*14;d[q]=r+n;d[q+1]=g+n;d[q+2]=bl+n;d[q+3]=255}
+    oc.putImageData(img,0,0)}
+  function detect(){const d=img.data,m=mimg.data;let m00=0,m10=0,m01=0,x0=FW,y0=FH,x1=0,y1=0;
+    for(let j=0,q=0;j<FH;j++)for(let i=0;i<FW;i++,q+=4){const r=d[q]/255,g=d[q+1]/255,b=d[q+2]/255,mx=Math.max(r,g,b),mn=Math.min(r,g,b),c=mx-mn;let h=0;
+      if(c>0){h=mx===r?((g-b)/c)%6:mx===g?(b-r)/c+2:(r-g)/c+4;h*=60;if(h<0)h+=360}
+      const on=c>0&&(h<=14||h>=346)&&c/mx>=.5&&mx>=.25;
+      if(on){m00++;m10+=i;m01+=j;if(i<x0)x0=i;if(i>x1)x1=i;if(j<y0)y0=j;if(j>y1)y1=j;m[q]=m[q+1]=m[q+2]=240}else{m[q]=18;m[q+1]=22;m[q+2]=27}m[q+3]=255}
+    mc.putImageData(mimg,0,0);return m00>=AMIN?{a:m00,cx:m10/m00,cy:m01/m00,x0,y0,x1,y1}:m00>0?{a:m00,weak:true,x0,y0,x1,y1}:null}
+  // ---- control ----
+  function step(dt){s.tAll+=dt;
+    // ball
+    const v=U.val('v');if(mode==='auto'){const [px,py]=[.62*Math.cos(s.u),.84*Math.cos(2*s.u)],sp=Math.hypot(px,py)||1;s.u+=v*dt/sp;[s.bx,s.by]=ballAt(s.u)}
+    s.trail.push([s.bx,s.by]);if(s.trail.length>150)s.trail.shift();
+    // camera at ~30 Hz
+    if(frame++%2===0||!last){render();last=detect()}
+    const yaw=s.psi+s.phi,cx=s.x+Math.cos(s.psi)*.06,cy=s.y+Math.sin(s.psi)*.06;
+    if(last&&!last.weak){s.lost=0;s.state='track';const al=Math.atan((last.cx-FW/2)/F),rp=Math.sqrt(last.a/Math.PI),rho=F*BR/rp,dh=Math.sqrt(Math.max(0,rho*rho-(HC-BR)**2)),bw=yaw-al;
+      s.est={x:cx+dh*Math.cos(bw),y:cy+dh*Math.sin(bw),d:dh};s.phi+=clamp(-3*al,-PANR,PANR)*dt;s.tOn+=dt}
+    else{s.lost+=dt;if(s.lost>.4){s.state='search';s.phi+=s.sweep*PANR*dt;if(Math.abs(s.phi)>1.05)s.sweep=-Math.sign(s.phi)}}
+    s.phi=clamp(s.phi,-1.4,1.4);
+    const turn=clamp(1.5*s.phi,-.8,.8)*dt;s.psi+=turn;s.phi-=turn;
+    let tx=s.x,ty=s.y;if(s.est&&s.lost<1.2){const n=Math.hypot(slot[0],slot[1]);tx=s.est.x+slot[0]/n*.3;ty=s.est.y+slot[1]/n*.3}
+    tx=clamp(tx,-.88,.88);ty=clamp(ty,-.88,.88);
+    let wx=1.6*(tx-s.x),wy=1.6*(ty-s.y);const wm=Math.hypot(wx,wy);if(wm>VMAX){wx*=VMAX/wm;wy*=VMAX/wm}
+    const dvx=wx-s.vx,dvy=wy-s.vy,dm=Math.hypot(dvx,dvy),amax=.8*dt;s.vx+=dm>amax?dvx/dm*amax:dvx;s.vy+=dm>amax?dvy/dm*amax:dvy;
+    s.x=clamp(s.x+s.vx*dt,-.9,.9);s.y=clamp(s.y+s.vy*dt,-.9,.9);
+    const n=Math.hypot(slot[0],slot[1]);s.ex=Math.hypot(s.bx+slot[0]/n*.3-s.x,s.by+slot[1]/n*.3-s.y);
+    draw()}
+  // ---- drawing ----
+  let TV=null;
+  function draw(){const A=fit(cam),B=fit(mk);A.c.imageSmoothingEnabled=false;A.c.drawImage(off,0,0,A.w,A.h);B.c.imageSmoothingEnabled=false;B.c.drawImage(moff,0,0,B.w,B.h);
+    const sx=A.w/FW,sy=A.h/FH;A.c.save();A.c.setLineDash([4,4]);A.c.strokeStyle='rgba(255,255,255,.6)';A.c.beginPath();A.c.moveTo(A.w/2,0);A.c.lineTo(A.w/2,A.h);A.c.stroke();A.c.restore();
+    if(last){const col=last.weak?'#ffcc55':'#39ff9a';A.c.strokeStyle=col;A.c.lineWidth=1.5;A.c.strokeRect(last.x0*sx,last.y0*sy,(last.x1-last.x0+1)*sx,(last.y1-last.y0+1)*sy);
+      if(!last.weak){const X=last.cx*sx,Y=last.cy*sy;line(A.c,[[X-7,Y],[X+7,Y]],col,1.5);line(A.c,[[X,Y-7],[X,Y+7]],col,1.5);line(A.c,[[A.w/2,A.h-8],[X,A.h-8]],css('--accent'),2.5)}
+      txt(A.c,last.weak?`${last.a} px: too small`:`${last.a} px`,6,14,{color:col})}else txt(A.c,'no red pixels',6,14,{color:'#ffcc55'});
+    // top view
+    const T=fit(top),c=T.c,w=T.w,h=T.h,sc=Math.min(w,h)/2.12,X=x=>w/2+x*sc,Y=y=>h/2-y*sc;TV={X,Y,sc,w,h};
+    const ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),good=css('--good'),surf=css('--surface');
+    c.fillStyle=soft;c.fillRect(X(-1),Y(1),2*sc,2*sc);c.strokeStyle=ln;c.lineWidth=1;for(let g=-1;g<=1.001;g+=.25){c.beginPath();c.moveTo(X(g),Y(-1));c.lineTo(X(g),Y(1));c.moveTo(X(-1),Y(g));c.lineTo(X(1),Y(g));c.stroke()}
+    c.strokeStyle=ink;c.lineWidth=1.5;c.strokeRect(X(-1),Y(1),2*sc,2*sc);
+    BOX.forEach(b=>{c.fillStyle=`rgb(${b.c})`;c.fillRect(X(b.a[0]),Y(b.b[1]),(b.b[0]-b.a[0])*sc,(b.b[1]-b.a[1])*sc)});
+    // field of view, range ring
+    const yaw=s.psi+s.phi,cx=s.x+Math.cos(s.psi)*.06,cy=s.y+Math.sin(s.psi)*.06,trk=s.state==='track';
+    c.save();c.globalAlpha=trk?.18:.1;c.fillStyle=trk?good:mut;c.beginPath();c.moveTo(X(cx),Y(cy));c.arc(X(cx),Y(cy),.55*sc,-(yaw+FOV/2),-(yaw-FOV/2));c.closePath();c.fill();c.restore();
+    c.save();c.setLineDash([3,4]);c.strokeStyle=trk?good:mut;c.beginPath();c.arc(X(cx),Y(cy),.55*sc,-(yaw+FOV/2),-(yaw-FOV/2));c.stroke();c.restore();
+    // trail + ball
+    line(c,s.trail.map(p=>[X(p[0]),Y(p[1])]),'rgba(200,30,40,.35)',2);dot(c,X(s.bx),Y(s.by),Math.max(5,BR*sc),'#d0222e',surf,1.5);
+    // estimate + slot
+    if(s.est&&s.lost<1.2){dot(c,X(s.est.x),Y(s.est.y),Math.max(6,BR*sc+3),null,ink,1.2);const n=Math.hypot(slot[0],slot[1]),gx=X(s.est.x+slot[0]/n*.3),gy=Y(s.est.y+slot[1]/n*.3);line(c,[[gx-5,gy-5],[gx+5,gy+5]],css('--accent'),2);line(c,[[gx-5,gy+5],[gx+5,gy-5]],css('--accent'),2)}
+    // vehicle
+    c.save();c.translate(X(s.x),Y(s.y));c.rotate(-s.psi);const L=.21*sc,W=.17*sc;c.fillStyle=surf;c.strokeStyle=ink;c.lineWidth=1.5;c.fillRect(-L/2,-W/2,L,W);c.strokeRect(-L/2,-W/2,L,W);
+    [[-1,-1],[1,-1],[-1,1],[1,1]].forEach(([a,b])=>{c.fillStyle=ink;c.fillRect(a*L*.32-L*.13,b*W*.62-W*.12,L*.26,W*.24);c.strokeStyle=surf;c.lineWidth=1;c.beginPath();c.moveTo(a*L*.32-L*.08,b*W*.62-W*.1*a*b);c.lineTo(a*L*.32+L*.08,b*W*.62+W*.1*a*b);c.stroke()});
+    c.rotate(-s.phi);c.fillStyle=css('--accent');c.beginPath();c.moveTo(L*.32,0);c.lineTo(L*.12,-W*.2);c.lineTo(L*.12,W*.2);c.closePath();c.fill();c.restore();
+    txt(c,'2 × 2 m',X(-1)+4,Y(-1)-5);
+    // readouts
+    const tru=Math.hypot(s.bx-cx,s.by-cy);U.el('state').textContent=s.state==='track'?'tracking':'searching';
+    U.set('d',`${s.est&&s.lost<.2?fmt(s.est.d,2):'–'} / ${fmt(tru,2)} m`);U.set('pan',`${sgn(s.phi*180/Math.PI,0)}°`);
+    U.set('on',`${s.tAll>.5?Math.round(100*s.tOn/s.tAll):100}%`);U.set('err',`${fmt(s.ex*100,0)} cm`);U.out('v',`${fmt(U.val('v'),2)} m/s`)}
+  // ---- input ----
+  const loop=K.loop(top,dt=>step(dt));
+  function toWorld(e){const r=top.getBoundingClientRect();return[clamp((e.clientX-r.left-TV.w/2)/TV.sc,-.95,.95),clamp(-(e.clientY-r.top-TV.h/2)/TV.sc,-.95,.95)]}
+  top.addEventListener('pointerdown',e=>{if(!TV)return;held=true;if(mode!=='drag'){mode='drag';U.segSet('mode','drag')}[s.bx,s.by]=toWorld(e);top.setPointerCapture(e.pointerId);loop.play();if(K.reduce)step(0)});
+  top.addEventListener('pointermove',e=>{if(!held)return;[s.bx,s.by]=toWorld(e);if(!loop.playing)step(0)});
+  ['pointerup','pointercancel'].forEach(ev=>top.addEventListener(ev,()=>held=false));
+  U.seg('mode',m=>{mode=m;if(m==='auto'){let bu=0,bd=1e9;for(let i=0;i<360;i++){const u=i/360*TAU,[px,py]=ballAt(u),d=Math.hypot(px-s.bx,py-s.by);if(d<bd){bd=d;bu=u}}s.u=bu;loop.play()}});
+  U.on('v',()=>{s.tOn=0;s.tAll=0;if(!loop.playing)draw()});
+  host.querySelectorAll('[data-slot]').forEach(b=>b.addEventListener('click',()=>{slot=b.dataset.slot.split(',').map(Number);host.querySelectorAll('[data-slot]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));s.tOn=0;s.tAll=0;loop.play()}));
+  U.el('reset').addEventListener('click',()=>{init();mode='auto';U.segSet('mode','auto');step(0)});
+  init();K.redraw(draw);step(0);
+};
+
+/* ---------------------------------------------------------------------
+   MOBI-CELL · block model of the three modes on the poster
+   (480 × 192 × 192 cm folded). Each part moves between three poses.
+   Replace the blocks with the real model once it is exported.
+   --------------------------------------------------------------------- */
+D['mobi-modes']=function(host,K){
+  const MODES=[['1','Driving & working','Everything is folded in, so it drives like the car underneath. The table is up for work.'],
+    ['2','Cooking, showering & resting','Support legs down, the kitchen slides out the back, the solar roof lifts, and the shower curtain drops from the roof box.'],
+    ['3','Sleeping','The roof box stays up for headroom, the table drops, and the cushions fold out into a bed.']];
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note">block model · drag to look around</span></div>
+    <div class="three-host" data-k="stage"><span class="tip" data-k="tip">loading 3D…</span></div>
+    <div class="controls">${seg('mode','Mode',MODES.map(m=>[m[0],m[0]+' · '+m[1]]),'1')}</div>
+    <div class="status" data-k="st" role="status">${MODES[0][2]}</div>
+    <div class="legend"><span><i style="background:#3f9a5a"></i>kitchen</span><span><i style="background:#e8913a"></i>cushions / bed</span><span><i style="background:#f2d24b"></i>table</span><span><i style="background:#20262c"></i>solar roof</span><span><i style="background:#8fb8e0"></i>shower</span><span><i style="background:#d64545"></i>front storage</span></div>
+  </div>`;
+  const U=bind(host),stage=U.el('stage'),tip=U.el('tip');
+  if(!window.THREE||!THREE.OrbitControls){stage.style.cursor='default';stage.innerHTML='<div class="gallery" style="padding:10px">'+[1,2,3].map(i=>`<figure><img src="media/mobi-cell/mode${i}.webp" alt="Mode ${i}" loading="lazy"><figcaption>Mode ${i}</figcaption></figure>`).join('')+'</div>';
+    U.seg('mode',m=>U.el('st').textContent=MODES[+m-1][2]);return}
+  const T=THREE,renderer=new T.WebGLRenderer({antialias:true,alpha:true});renderer.setPixelRatio(Math.min(2,window.devicePixelRatio||1));stage.prepend(renderer.domElement);
+  const scene=new T.Scene(),cam=new T.PerspectiveCamera(32,16/9,.1,100);cam.position.set(6.6,4.1,7.2);
+  scene.add(new T.HemisphereLight(0xffffff,0x667788,.95));const dl=new T.DirectionalLight(0xffffff,.75);dl.position.set(-4,8,6);scene.add(dl);
+  const ctl=new T.OrbitControls(cam,renderer.domElement);ctl.target.set(.2,1.1,0);ctl.enableDamping=true;ctl.enablePan=false;ctl.minDistance=5;ctl.maxDistance=16;ctl.maxPolarAngle=Math.PI*.49;
+  ctl.autoRotate=!K.reduce;ctl.autoRotateSpeed=.8;ctl.addEventListener('start',()=>{ctl.autoRotate=false});
+  const M=(c,o)=>new T.MeshStandardMaterial(Object.assign({color:c,roughness:.55,metalness:.08},o||{}));
+  const box=(w,h,d,m)=>{const g=new T.Mesh(new T.BoxGeometry(w,h,d),m);return g},edges=(mesh,c)=>{const e=new T.LineSegments(new T.EdgesGeometry(mesh.geometry),new T.LineBasicMaterial({color:c,transparent:true,opacity:.55}));mesh.add(e);return mesh};
+  const root=new T.Group();scene.add(root);
+  // ground
+  const gnd=new T.Mesh(new T.CircleGeometry(7,48),M(0x9aa5b1,{transparent:true,opacity:.18}));gnd.rotation.x=-Math.PI/2;root.add(gnd);
+  // fixed parts
+  const white=M(0xe8ecef),chassis=edges(box(4.8,.67,1.92,white),0x7a8692);chassis.position.set(0,.615,0);root.add(chassis);
+  [[-1.55,.86],[1.55,.86],[-1.55,-.86],[1.55,-.86]].forEach(([x,z])=>{const w=new T.Mesh(new T.CylinderGeometry(.33,.33,.24,28),M(0x2b2f33));w.rotation.x=Math.PI/2;w.position.set(x,.33,z);root.add(w)});
+  const glass=edges(box(3.5,.97,1.92,M(0x9fc3d8,{transparent:true,opacity:.14,depthWrite:false})),0x5f7f99);glass.position.set(.65,1.435,0);root.add(glass);
+  const red=box(.8,.26,1.1,M(0xd64545));red.position.set(-1.85,1.08,0);root.add(red);
+  [-.45,.45].forEach(z=>{const s=box(.5,.12,.5,M(0x8b949c));s.position.set(-.75,1.12,z);root.add(s);const b=box(.12,.6,.5,M(0x8b949c));b.position.set(-.5,1.45,z);root.add(b)});
+  // moving parts with three poses: [x,y,z, rotY, scaleY]
+  const P={},add=(k,mesh,poses)=>{P[k]={m:mesh,p:poses};root.add(mesh);mesh.position.set(...poses[0].slice(0,3))};
+  add('roof',edges(box(2.1,.36,1.7,M(0xa9b1b8)),0x6b7680),[[1.15,1.74,0],[1.15,2.24,0],[1.15,2.24,0]]);
+  add('panel',box(2.2,.05,1.8,M(0x20262c,{roughness:.35,metalness:.3})),[[1.15,1.945,0],[1.15,2.68,0],[1.15,2.445,0]]);
+  add('kitchen',edges(box(.62,.46,1.1,M(0x3f9a5a)),0x2a6b3e),[[2.02,1.2,.4],[2.95,1.2,.4],[2.02,1.2,.4]]);
+  add('door',box(.04,.95,.9,M(0xdfe4e9,{transparent:true,opacity:.9})),[[2.42,1.43,.5,0],[2.85,1.43,1.0,-1.5],[2.42,1.43,.5,0]]);
+  add('cushA',box(1.8,.22,.8,M(0xe8913a)),[[.95,1.07,.5],[.95,1.07,.5],[.95,1.25,.45]]);
+  add('cushB',box(1.8,.22,.8,M(0xe8913a)),[[.95,1.3,.5],[.95,1.3,.5],[.95,1.25,-.4]]);
+  add('table',box(.85,.04,.62,M(0xf2d24b)),[[.6,1.67,-.45],[.6,1.67,-.45],[.95,1.12,-.4]]);
+  add('shower',new T.Mesh(new T.CylinderGeometry(.38,.38,1,28,1,true),M(0x8fb8e0,{transparent:true,opacity:.38,side:T.DoubleSide,depthWrite:false})),[[1.6,1.74,-.45,0,.01],[1.6,1.51,-.45,0,1.1],[1.6,2.24,-.45,0,.01]]);
+  [[-2.1,.8],[-2.1,-.8],[2.1,.8],[2.1,-.8]].forEach(([x,z],i)=>add('leg'+i,new T.Mesh(new T.CylinderGeometry(.045,.045,.3,12),M(0x6b7680)),[[x,.27,z,0,.05],[x,.15,z,0,1],[x,.15,z,0,1]]));
+  ['a','b','c','d'].forEach((k,i)=>{const x=1.15+(i%2?.98:-.98),z=i<2?.8:-.8;add('post'+k,new T.Mesh(new T.CylinderGeometry(.025,.025,1,8),M(0x3d5fb0)),[[x,1.94,z,0,.01],[x,2.54,z,0,.24],[x,2.43,z,0,.01]])});
+  Object.values(P).forEach(o=>{const q=o.p[0];o.m.rotation.y=q[3]||0;o.m.scale.y=q[4]===undefined?1:q[4]});
+  let from=null,to=0,u=1;
+  function setMode(i){from=Object.fromEntries(Object.entries(P).map(([k,o])=>[k,[o.m.position.x,o.m.position.y,o.m.position.z,o.m.rotation.y,o.m.scale.y]]));to=i;u=K.reduce?.999:0;loop.play()}
+  function pose(f){Object.entries(P).forEach(([k,o])=>{const a=from[k],b=o.p[to],r3=b[3]||0,s4=b[4]===undefined?1:b[4];
+    o.m.position.set(lerp(a[0],b[0],f),lerp(a[1],b[1],f),lerp(a[2],b[2],f));o.m.rotation.y=lerp(a[3],r3,f);o.m.scale.y=lerp(a[4],s4,f)})}
+  function size(){const r=stage.getBoundingClientRect();renderer.setSize(r.width,r.height,false);cam.aspect=r.width/Math.max(1,r.height);cam.updateProjectionMatrix()}
+  const ro=new ResizeObserver(()=>{size();renderer.render(scene,cam)});ro.observe(stage);size();
+  const loop=K.loop(stage,dt=>{if(u<1&&from){u=Math.min(1,u+dt/1.3);pose(ease(u))}ctl.update();renderer.render(scene,cam)},true);
+  K.clean(()=>{ro.disconnect();ctl.dispose();renderer.dispose();renderer.forceContextLoss&&renderer.forceContextLoss()});
+  tip.textContent='drag to rotate · scroll to zoom';
+  U.seg('mode',m=>{setMode(+m-1);U.el('st').textContent=MODES[+m-1][2]});
+  renderer.render(scene,cam);
+};
+
+/* ---------------------------------------------------------------------
+   QUANTUM GATES · one qubit on the Bloch sphere (gates are rotations).
+   --------------------------------------------------------------------- */
+D['quantum-bloch']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span><span class="note">single qubit · drag the sphere</span></div>
+    <div class="bloch-grid">
+      <canvas data-k="cv" class="cv-bloch" role="img" aria-label="Bloch sphere showing the qubit state; drag to rotate the view"></canvas>
+      <div class="state">
+        <div><span class="label">State</span><div data-k="psi" style="margin-top:4px"></div></div>
+        <div><div style="display:flex;justify-content:space-between"><span>P(|0⟩)</span><span data-k="p0"></span></div><div class="bar"><i data-k="b0"></i></div></div>
+        <div><div style="display:flex;justify-content:space-between"><span>P(|1⟩)</span><span data-k="p1"></span></div><div class="bar"><i data-k="b1"></i></div></div>
+        <div><span class="label">Last gate</span><div style="margin-top:6px;display:flex;align-items:center;gap:10px"><span data-k="gn">–</span><div class="matrix" data-k="mat"></div></div></div>
+        <div><span class="label">Circuit</span><div class="hist" data-k="hist" style="margin-top:4px">|0⟩</div></div>
+      </div>
+    </div>
+    <div class="gates" role="group" aria-label="Quantum gates"><button type="button" data-g="X">X</button><button type="button" data-g="Y">Y</button><button type="button" data-g="Z">Z</button><button type="button" data-g="H">H</button><button type="button" data-g="S">S</button><button type="button" data-g="T">T</button><button type="button" class="reset" data-k="reset">Reset</button></div>
+  </div>`;
+  const U=bind(host),cv=U.el('cv'),r2=Math.SQRT1_2;
+  const C=(re,im)=>({re,im:im||0}),add=(a,b)=>C(a.re+b.re,a.im+b.im),mul=(a,b)=>C(a.re*b.re-a.im*b.im,a.re*b.im+a.im*b.re);
+  const G={X:{m:[[C(0),C(1)],[C(1),C(0)]],ax:[1,0,0],a:Math.PI,t:['0','1','1','0']},Y:{m:[[C(0),C(0,-1)],[C(0,1),C(0)]],ax:[0,1,0],a:Math.PI,t:['0','−i','i','0']},
+    Z:{m:[[C(1),C(0)],[C(0),C(-1)]],ax:[0,0,1],a:Math.PI,t:['1','0','0','−1']},H:{m:[[C(r2),C(r2)],[C(r2),C(-r2)]],ax:[r2,0,r2],a:Math.PI,t:['1/√2','1/√2','1/√2','−1/√2']},
+    S:{m:[[C(1),C(0)],[C(0),C(0,1)]],ax:[0,0,1],a:Math.PI/2,t:['1','0','0','i']},T:{m:[[C(1),C(0)],[C(0),C(r2,r2)]],ax:[0,0,1],a:Math.PI/4,t:['1','0','0','e^(iπ/4)']}};
+  let psi,hist,anim=false,az=-.6,el=.32,trail=[],lastG=null;
+  const bloch=p=>{const [a,b]=p,ab=mul(C(a.re,-a.im),b);return[2*ab.re,2*ab.im,(a.re*a.re+a.im*a.im)-(b.re*b.re+b.im*b.im)]};
+  const rot=(v,k,t)=>{const c=Math.cos(t),s=Math.sin(t),d=v[0]*k[0]+v[1]*k[1]+v[2]*k[2],cr=[k[1]*v[2]-k[2]*v[1],k[2]*v[0]-k[0]*v[2],k[0]*v[1]-k[1]*v[0]];return v.map((x,i)=>x*c+cr[i]*s+k[i]*d*(1-c))};
+  function proj(p,R,cx,cy){const[x,y,z]=p,x1=x*Math.cos(az)-y*Math.sin(az),y1=x*Math.sin(az)+y*Math.cos(az);return[cx+y1*R,cy-(z*Math.cos(el)-x1*Math.sin(el))*R,x1*Math.cos(el)+z*Math.sin(el)]}
+  function draw(vec){vec=vec||bloch(psi);const {c,w,h}=fit(cv),R=Math.min(w,h)*.36,cx=w/2,cy=h/2,ink=css('--ink'),mut=css('--muted'),ln=css('--line'),acc=css('--accent');
+    c.strokeStyle=ln;c.lineWidth=1.2;c.beginPath();c.arc(cx,cy,R,0,TAU);c.stroke();
+    const circ=fn=>{let prev=null;for(let i=0;i<=96;i++){const t=i/96*TAU,p=proj(fn(t),R,cx,cy);if(prev){c.save();c.strokeStyle=ln;if(p[2]<0&&prev[2]<0){c.setLineDash([3,3]);c.globalAlpha=.6}c.beginPath();c.moveTo(prev[0],prev[1]);c.lineTo(p[0],p[1]);c.stroke();c.restore()}prev=p}};
+    circ(t=>[Math.cos(t),Math.sin(t),0]);circ(t=>[Math.cos(t),0,Math.sin(t)]);
+    const ax=(v,lab)=>{const a=proj(v.map(x=>-x),R,cx,cy),b=proj(v,R,cx,cy),e=proj(v.map(x=>x*1.2),R,cx,cy);line(c,[[a[0],a[1]],[b[0],b[1]]],ln,1);txt(c,lab,e[0],e[1]+4,{align:'center'})};
+    ax([0,0,1],'|0⟩');ax([1,0,0],'|+⟩');ax([0,1,0],'|+i⟩');const e=proj([0,0,-1.2],R,cx,cy);txt(c,'|1⟩',e[0],e[1]+4,{align:'center'});
+    if(trail.length>1){c.save();c.globalAlpha=.55;line(c,trail.map(p=>{const q=proj(p,R,cx,cy);return[q[0],q[1]]}),acc,1.6);c.restore()}
+    const o=proj([0,0,0],R,cx,cy),p=proj(vec,R,cx,cy);line(c,[[o[0],o[1]],[p[0],p[1]]],ink,2.5);dot(c,p[0],p[1],6,acc,css('--surface'),2);dot(c,o[0],o[1],2.5,ink)}
+  const fc=z=>{const r=Math.abs(z.re)<5e-4?0:z.re,i=Math.abs(z.im)<5e-4?0:z.im;if(!i)return r.toFixed(3);if(!r)return i.toFixed(3)+'i';return r.toFixed(3)+(i<0?' − ':' + ')+Math.abs(i).toFixed(3)+'i'};
+  function panel(){const [a,b]=psi,p0=a.re*a.re+a.im*a.im,p1=1-p0;U.el('psi').innerHTML=`(${fc(a)})|0⟩<br>+ (${fc(b)})|1⟩`;
+    U.el('p0').textContent=p0.toFixed(3);U.el('p1').textContent=p1.toFixed(3);U.el('b0').style.width=(p0*100)+'%';U.el('b1').style.width=(p1*100)+'%';
+    U.el('hist').textContent='|0⟩ '+(hist.length?'→ '+hist.join(' → '):'');const m=U.el('mat');
+    if(lastG){U.el('gn').textContent=lastG+' =';m.innerHTML=G[lastG].t.map(s=>`<span>${s}</span>`).join('');m.hidden=false}else{U.el('gn').textContent='–';m.hidden=true}}
+  function apply(name){if(anim)return;const g=G[name],v0=bloch(psi);hist.push(name);if(hist.length>14)hist.shift();lastG=name;
+    const n=Math.hypot(...g.ax),k=g.ax.map(x=>x/n);trail=[v0];
+    const finish=()=>{psi=[add(mul(g.m[0][0],psi[0]),mul(g.m[0][1],psi[1])),add(mul(g.m[1][0],psi[0]),mul(g.m[1][1],psi[1]))];anim=false;draw();panel()};
+    if(K.reduce){finish();return}const t0=performance.now();anim=true;
+    const f=now=>{if(!K.alive())return;const u=Math.min(1,(now-t0)/650),v=rot(v0,k,g.a*ease(u));trail.push(v);draw(v);if(u<1)requestAnimationFrame(f);else finish()};requestAnimationFrame(f)}
+  host.querySelectorAll('[data-g]').forEach(b=>b.addEventListener('click',()=>apply(b.dataset.g)));
+  U.el('reset').addEventListener('click',()=>{if(anim)return;psi=[C(1),C(0)];hist=[];trail=[];lastG=null;draw();panel()});
+  let drag=false,lx=0,ly=0;
+  cv.addEventListener('pointerdown',e=>{drag=true;lx=e.clientX;ly=e.clientY;cv.setPointerCapture(e.pointerId)});
+  cv.addEventListener('pointermove',e=>{if(!drag)return;az-=(e.clientX-lx)*.01;el=clamp(el+(e.clientY-ly)*.01,-1.2,1.2);lx=e.clientX;ly=e.clientY;if(!anim)draw()});
+  ['pointerup','pointercancel'].forEach(ev=>cv.addEventListener(ev,()=>drag=false));
+  psi=[C(r2),mul(C(r2,r2),C(r2))];hist=['H','T'];lastG='T';
+  K.redraw(()=>{if(!anim)draw()});draw();panel();
+};
+
+/* ---------------------------------------------------------------------
+   RYDBERG BLOCKADE · two atoms driven to a Rydberg state (Rb, n ≈ 70).
+   Interaction V = C6 / R^6 with C6/h ≈ 862,690 MHz·µm^6; blockade radius
+   R_b = (C6/Ω)^(1/6). Pair dynamics in {|gg⟩, (|gr⟩+|rg⟩)/√2, |rr⟩};
+   CZ gate: π on the control, 2π on the target, π on the control, solved
+   exactly for the |11⟩ input in {|11⟩,|r1⟩,|1r⟩,|rr⟩}.
+   --------------------------------------------------------------------- */
+D['quantum-rydberg']=function(host,K){
+  host.innerHTML=`<div class="demo">
+    <div class="demo-top"><span class="label live">Live model</span>${seg('mode','Show',[['rabi','Two-atom Rabi'],['cz','CZ gate']],'rabi')}</div>
+    <canvas data-k="sc" class="cv-chart" role="img" aria-label="Two atoms, their separation and the blockade radius"></canvas>
+    <canvas data-k="ch" class="cv-chart" role="img" aria-label="Chart"></canvas>
+    <div class="legend" data-k="lg"></div>
+    <div class="controls">${slider('R','Atom spacing R',2,15,0.1,5)}${slider('W','Rabi frequency Ω/2π',0.5,5,0.1,2)}</div>
+    <div data-k="rr">${readout([['V','Interaction V/h'],['Rb','Blockade radius'],['f','Pair oscillates at'],['bl','Regime']])}</div>
+    <div data-k="rc" hidden>${readout([['ph','Entangling phase'],['lk','Leakage from |11⟩'],['tg','Gate time'],['bl2','Regime']])}
+      <div style="overflow-x:auto;margin-top:10px"><table class="mini"><thead><tr><th>Input</th><th>|00⟩</th><th>|01⟩</th><th>|10⟩</th><th>|11⟩</th></tr></thead><tbody><tr><td>Phase picked up</td><td class="num">0</td><td class="num">π</td><td class="num">π</td><td class="num" data-k="p11">π</td></tr></tbody></table></div></div>
+  </div>`;
+  const U=bind(host),sc=U.el('sc'),ch=U.el('ch');const C6=862690;let mode='rabi',tt=0;
+  const rb=f=>Math.pow(C6/f,1/6);
+  function pair(f,V){const a=f/Math.SQRT2;return jacobi([[0,a,0],[a,0,a],[0,a,V]])}
+  function probs(E,t){const [re,im]=evolve(E,[[1,0,0],[0,0,0]],TAU*t);return re.map((x,i)=>x*x+im[i]*im[i])}
+  function cz(f,V){const h=f/2;let psi=[[1,0,0,0],[0,0,0,0]];
+    const Hc=jacobi([[0,h,0,0],[h,0,0,h],[0,0,0,h],[0,h,h,V]]),Ht=jacobi([[0,0,h,0],[0,0,0,h],[h,0,0,h],[0,h,h,V]]);
+    psi=evolve(Hc,psi,TAU*.5/f);psi=evolve(Ht,psi,TAU*1/f);psi=evolve(Hc,psi,TAU*.5/f);
+    const a=[psi[0][0],psi[1][0]],pop=a[0]*a[0]+a[1]*a[1];return{ph:Math.atan2(a[1],a[0]),pop}}
+  const legR=`<span><i style="background:var(--muted)"></i>both in ground state</span><span><i style="background:var(--accent)"></i>one Rydberg atom</span><span><i style="background:var(--blue)"></i>both Rydberg</span>`;
+  const legC=`<span><i style="background:var(--accent)"></i>entangling phase (ideal: π)</span><span><i style="background:var(--warn)"></i>leakage</span>`;
+  function scene(P1){const {c,w,h}=fit(sc),R=U.val('R'),f=U.val('W'),Rb=rb(f),ink=css('--ink'),mut=css('--muted'),ln=css('--line'),acc=css('--accent');
+    const span=Math.max(R+2*Rb,18),k=Math.min((w-20)/span,(h-28)/(2*Rb+2)),cx=w/2,cy=h/2+4,x1=cx-R*k/2,x2=cx+R*k/2;
+    c.save();c.setLineDash([4,4]);c.strokeStyle=R<Rb?acc:ln;c.lineWidth=1.2;c.beginPath();c.arc(x1,cy,Rb*k,0,TAU);c.stroke();c.restore();
+    txt(c,`blockade radius ${fmt(Rb,1)} µm`,x1,cy-Rb*k-6,{align:'center',color:R<Rb?acc:mut});
+    line(c,[[x1,cy],[x2,cy]],ln,1);txt(c,`R = ${fmt(R,1)} µm`,(x1+x2)/2,cy+18,{align:'center',color:ink});
+    const glow=(x,p,lab)=>{dot(c,x,cy,12+10*p,`rgba(255,122,51,${.12+.4*p})`);dot(c,x,cy,6,ink);txt(c,lab,x,cy-16,{align:'center',color:ink})};
+    if(mode==='rabi'){glow(x1,P1,'atom 1');glow(x2,P1,'atom 2')}
+    else{glow(x1,0,'control');glow(x2,0,'target');
+      // pulse sequence
+      const bx=Math.min(w-150,w*.62),by=10,bw=34,rows=[['control',[[0,'π'],[2,'π']]],['target',[[1,'2π']]]];
+      rows.forEach(([nm,ps],j)=>{const y=by+j*22;txt(c,nm,bx-6,y+14,{align:'right'});line(c,[[bx,y+16],[bx+3*bw+6,y+16]],ln,1);ps.forEach(([i,l])=>{c.fillStyle=css('--soft');c.strokeStyle=ink;c.lineWidth=1;c.fillRect(bx+i*(bw+3),y+3,bw,13);c.strokeRect(bx+i*(bw+3),y+3,bw,13);txt(c,l,bx+i*(bw+3)+bw/2,y+13,{align:'center',color:ink,size:10})})})}}
+  let E=null,TM=1;
+  function rabiChart(){const {c,w,h}=fit(ch),f=U.val('W');TM=3/f;const P=plot(c,w,h,{x:[0,TM],y:[0,1],xt:ticks(0,TM,6),yt:[0,.5,1],xf:v=>fmt(v,v<1?2:1),yf:v=>v.toFixed(1),xl:'time (µs)',yl:'probability'});
+    const S=[[],[],[]];for(let i=0;i<=300;i++){const t=TM*i/300,p=probs(E,t);for(let j=0;j<3;j++)S[j].push([P.X(t),P.Y(p[j])])}
+    P.clip(()=>{line(c,S[0],css('--muted'),2);line(c,S[1],css('--accent'),2.2);line(c,S[2],css('--blue'),2.2)});
+    const x=P.X(tt%TM);line(c,[[x,P.y1],[x,P.y0]],css('--ink'),1);const p=probs(E,tt%TM);return p}
+  function czChart(){const {c,w,h}=fit(ch),f=U.val('W'),R=U.val('R'),Rb=rb(f);const P=plot(c,w,h,{x:[2,15],y:[0,1],xt:[2,4,6,8,10,12,14],yt:[0,.5,1],yf:v=>v===1?'π · 100%':v===.5?'π/2 · 50%':'0',xl:'atom spacing R (µm)',yl:'phase · leakage'});
+    const A=[],L=[];for(let i=0;i<=200;i++){const r=2+13*i/200,o=cz(f,C6/r**6);A.push([P.X(r),P.Y(Math.abs(o.ph)/Math.PI)]);L.push([P.X(r),P.Y(1-o.pop)])}
+    P.clip(()=>{line(c,A,css('--accent'),2.2);line(c,L,css('--warn'),2,[5,4])});
+    const xb=P.X(Math.min(15,Rb));c.save();c.setLineDash([3,3]);line(c,[[xb,P.y1],[xb,P.y0]],css('--muted'),1);c.restore();txt(c,'R_b',xb+4,P.y1+12);
+    const x=P.X(R),o=cz(f,C6/R**6);line(c,[[x,P.y1],[x,P.y0]],css('--ink'),1);dot(c,x,P.Y(Math.abs(o.ph)/Math.PI),4.5,css('--accent'),css('--surface'));return o}
+  function draw(){const R=U.val('R'),f=U.val('W'),V=C6/R**6,Rb=rb(f);U.out('R',`${fmt(R,1)} µm`);U.out('W',`${fmt(f,1)} MHz`);
+    const reg=V>20*f?'blockaded':V>f?'partly blockaded':'independent atoms';
+    if(mode==='rabi'){E=pair(f,V);const p=rabiChart();scene(p[1]/2+p[2]);
+      U.set('V',V>=1e4?`${(V/1e3).toFixed(0)} GHz`:`${fmt(V,V<10?2:0)} MHz`);U.set('Rb',`${fmt(Rb,2)} µm`);U.set('f',V>20*f?`√2 · Ω = ${fmt(Math.SQRT2*f,2)} MHz`:V<f/20?`Ω = ${fmt(f,2)} MHz each`:'mixed');U.set('bl',reg)}
+    else{scene(0);const o=czChart();U.set('ph',`${fmt(Math.abs(o.ph)/Math.PI,3)} π`);U.set('lk',`${fmt((1-o.pop)*100,1)}%`);U.set('tg',`${fmt(2/f,2)} µs`);U.set('bl2',reg);
+      U.el('p11').textContent=`${fmt(o.ph/Math.PI,2)} π`}}
+  const loop=K.loop(sc,dt=>{if(mode!=='rabi')return false;tt=(tt+dt*TM/4.5)%TM;draw()});
+  U.seg('mode',m=>{mode=m;U.el('rr').hidden=m!=='rabi';U.el('rc').hidden=m!=='cz';U.el('lg').innerHTML=m==='rabi'?legR:legC;if(m==='rabi'&&!K.reduce)loop.play();draw()});
+  U.on('R',draw);U.on('W',()=>{tt=0;draw()});U.el('lg').innerHTML=legR;
+  K.redraw(draw);draw();
+};
+
+})();

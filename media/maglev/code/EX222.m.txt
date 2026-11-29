@@ -1,0 +1,160 @@
+% 磁偶极子动态运动与像点矩阵更新模拟（每0.1s绘图并计算FL）
+clear; clc; close all;
+
+%% ===================== 1. 初始化参数 =====================
+% 物理参数
+mu0 = 4*pi*1e-7;       % 真空磁导率 (H/m)
+m = 1;                 % 磁偶极矩大小 (A·m²)
+v = 10;                % 水平运动速度 (m/s)
+w = 5;                 % 像点z方向后退速度 (m/s)
+h = 0;                 % 磁偶极子z方向运动速度 (m/s)
+z0 = 0.1;              % 磁偶极子初始z坐标 (m)
+tau = 0.01;            % 时间步长 (s)
+N_pair = 100;          % 像点矩阵的总对数（固定维度）
+t_total = 11;          % 总模拟时间 (s)
+t_list = 0:tau:t_total;% 时间序列
+plot_interval = 0.1;   % 绘图间隔 (s)
+plot_count = 0;        % 绘图计数
+FL_history = [];       % 存储FL的历史数据
+t_history = [];        % 存储对应时间
+
+% 初始化磁偶极子位置
+pos_dipole = [0, z0];  % 初始位置 [x, z] (t=0)
+fprintf('初始磁偶极子位置：x=%.4f m, z=%.4f m (t=0)\n', pos_dipole(1), pos_dipole(2));
+
+% 初始化像点矩阵（t=0时刻）
+image_points = generate_image_points_init(N_pair, v, w, z0, tau);
+fprintf('初始像点矩阵维度：%d行×%d列（%d对）\n', size(image_points, 1), size(image_points, 2), N_pair);
+
+% 创建绘图窗口（分为两个子图：像点分布 + FL时间曲线）
+figure('Color','white','Position',[100,100,1000,500]);
+% 子图1：像点分布
+subplot(1,2,1);
+hold on; grid on; xlabel('x (m)'); ylabel('z (m)');
+title('磁偶极子位置与像点分布（t=0 s）');
+dipole_plot = scatter(pos_dipole(1), pos_dipole(2), 100, 'r', 'filled', 'DisplayName', '磁偶极子');
+image_plot = scatter(image_points(:,1), image_points(:,2), 20, 'b.', 'DisplayName', '像点');
+legend('Location','best');
+axis equal;
+% 子图2：FL时间曲线
+subplot(1,2,2);
+hold on; grid on; xlabel('时间 t (s)'); ylabel('悬浮力 F_L (N)');
+title('悬浮力 F_L 随时间变化');
+FL_plot = plot([], [], 'g-', 'LineWidth', 1.5);
+xlim([0, t_total]);
+ylim([0, 1e-6]); % 初始y轴范围，可自适应调整
+
+drawnow; % 立即绘制初始状态
+
+%% ===================== 2. 时间步循环更新 =====================
+for t = t_list(2:end)  % 从t=tau开始迭代
+    % --------------------------
+    % 步骤1：更新磁偶极子位置
+    % --------------------------
+    pos_dipole_prev = pos_dipole;  % 上一时刻位置
+    pos_dipole(1) = pos_dipole(1) + v*tau;  % x' = x + v*tau
+    pos_dipole(2) = pos_dipole(2) + h*tau;  % z' = z + h*tau
+    
+    % --------------------------
+    % 步骤2：像点矩阵整体平移（z方向后退w*tau，x方向平移v*tau）
+    % --------------------------
+    image_points(:, 1) = image_points(:, 1) + v*tau;  % x方向平移v*tau
+    image_points(:, 2) = image_points(:, 2) - w*tau;  % z方向后退w*tau（原代码中的平移逻辑）
+    
+    % --------------------------
+    % 步骤3：删除最后一组像点（最后2行）
+    % --------------------------
+    image_points = image_points(1:end-2, :);  % 删最后2行（1对）
+    
+    % --------------------------
+    % 步骤4：计算新的开头像点坐标并插入
+    % --------------------------
+    x1_new = pos_dipole(1);          % 新像点1：x=x'
+    z1_new = -pos_dipole(2);         % 新像点1：z=-z'
+    x2_new = pos_dipole(1) - v*tau;  % 新像点2：x=x'-v*tau
+    z2_new = -pos_dipole(2);         % 新像点2：z=-z'
+    new_points = [x1_new, z1_new; x2_new, z2_new];  % 新的一组像点
+    image_points = [new_points; image_points];  % 插入开头
+    
+    % --------------------------
+    % 步骤5：判断是否达到绘图间隔
+    % --------------------------
+    if mod(t, plot_interval) < tau  % 避免浮点误差，用<tau判断是否接近整数倍
+        plot_count = plot_count + 1;
+        % --------------------------
+        % 计算悬浮力FL
+        % --------------------------
+        FL = calculate_FL(pos_dipole, image_points, mu0, m, tau);
+        FL_history = [FL_history, FL];
+        t_history = [t_history, t];
+        fprintf('\n===== 时间 t=%.1f s =====\n', t);
+        fprintf('悬浮力 F_L = %.4e N\n', FL);
+        
+        % --------------------------
+        % 更新绘图
+        % --------------------------
+        % 子图1：更新像点分布和磁偶极子位置
+        subplot(1,2,1);
+        set(dipole_plot, 'XData', pos_dipole(1), 'YData', pos_dipole(2));
+        set(image_plot, 'XData', image_points(:,1), 'YData', image_points(:,2));
+        title(sprintf('磁偶极子位置与像点分布（t=%.1f s）', t));
+        
+        % 子图2：更新FL时间曲线
+        subplot(1,2,2);
+        set(FL_plot, 'XData', t_history, 'YData', FL_history);
+        % 自适应调整y轴范围
+        if ~isempty(FL_history)
+            ylim([min(0, min(FL_history)*0.9), max(FL_history)*1.1]);
+        end
+        
+        drawnow; % 立即刷新绘图
+    end
+end
+
+fprintf('\n模拟完成，共绘制%d次像点分布，计算%d次悬浮力F_L\n', plot_count, length(FL_history));
+
+%% ===================== 函数1：初始化t=0时刻的像点矩阵 =====================
+function image_points = generate_image_points_init(N_pair, v, w, z0, tau)
+    image_points = zeros(2*N_pair, 2); % 初始化N_pair对像点
+    for n = 0:N_pair-1
+        t_n = n*tau;
+        % t=0时刻，像点的初始坐标（反向推导）
+        x1 = -n*v*tau;          % 反向x偏移
+        z1 = -(z0 + n*w*tau);   % 反向z偏移（z=-z'）
+        x2 = -(n+1)*v*tau;      % 第二个像点x偏移
+        z2 = -(z0 + n*w*tau);   % 第二个像点z偏移
+        
+        image_points(2*n+1, :) = [x1, z1];  % 第n对第1个像点
+        image_points(2*n+2, :) = [x2, z2];  % 第n对第2个像点
+    end
+end
+
+%% ===================== 函数2：计算悬浮力FL =====================
+function FL = calculate_FL(pos_dipole, image_points, mu0, m, tau)
+    FL = 0; % 初始化悬浮力
+    N_rows = size(image_points, 1);
+    % 遍历所有像点对（每2行一组）
+    for i = 1:2:N_rows
+        % 读取一组像点的坐标
+        pt1 = image_points(i, :);    % 第1个像点 (x1, z1)
+        pt2 = image_points(i+1, :);  % 第2个像点 (x2, z2)
+        % 计算像点到磁偶极子的相对坐标
+        dx1 = pt1(1) - pos_dipole(1);
+        dz1 = pt1(2) - pos_dipole(2);
+        dx2 = pt2(1) - pos_dipole(1);
+        dz2 = pt2(2) - pos_dipole(2);
+        % 计算距离模长
+        r1 = sqrt(dx1^2 + dz1^2);
+        r2 = sqrt(dx2^2 + dz2^2);
+        % 计算z方向距离（磁偶极子到像点的z向绝对距离）
+        z_img1 = abs(dz1);
+        z_img2 = abs(dz2);
+        % 悬浮力增量（基于文章中的离散公式）
+        term1_L = 15*z_img1^3 / r1^7 - 15*z_img2^3 / r2^7;
+        term2_L = -9*z_img1 / r1^5 + 9*z_img2 / r2^5;
+        dFL = mu0*m^2/(4*pi) * (term1_L + term2_L) * tau;
+        FL = FL + dFL;
+    end
+    % 确保FL为非负数（物理意义上悬浮力向上）
+    FL = max(FL, 0);
+end
