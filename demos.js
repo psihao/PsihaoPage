@@ -252,7 +252,7 @@ D['maglev-wake']=function(host,K){
   const DA=.2,NP=34;
   function glideScene(){const {c,w,h}=fit(sc),r=U.val('r');
     const ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),blue=css('--blue'),acc=css('--accent'),surf=css('--surface');
-    const ux=w/16,uy=h/7,u=Math.min(ux,uy),X=x=>w*0.8+x*u,Y=y=>h*0.24-y*u; // magnet at (0,1)
+    const ux=w/16,uy=h/7,u=Math.min(ux,uy),X=x=>w*0.8+x*u,Y=y=>h*0.5-y*u; // magnet at (0,1); room above it for the lift arrow
     // plate
     c.fillStyle=soft;c.fillRect(0,Y(0),w,Math.max(3,.18*u));c.strokeStyle=ln;c.beginPath();c.moveTo(0,Y(0)+.5);c.lineTo(w,Y(0)+.5);c.stroke();
     // scrolling hatch on the plate shows the motion
@@ -267,10 +267,10 @@ D['maglev-wake']=function(host,K){
     const mx=X(0),my=Y(1),bw=.9*u,bh=.55*u;c.fillStyle=ink;c.fillRect(mx-bw/2,my-bh/2,bw,bh/2);c.fillStyle=surf;c.fillRect(mx-bw/2,my,bw,bh/2);c.strokeStyle=ink;c.lineWidth=1.5;c.strokeRect(mx-bw/2,my-bh/2,bw,bh);
     txt(c,'N',mx,my-bh/4+4,{align:'center',color:surf,weight:600});txt(c,'S',mx,my+bh/4+4,{align:'center',color:ink,weight:600});
     arrow(c,mx+bw/2+8,my,mx+bw/2+8+1.1*u,my,mut,1.2,6);txt(c,'v',mx+bw/2+12+1.1*u,my+4);
-    const L=liftFrac(r),Dg=r>0?L/r:0,F=2.2*u;
+    const L=liftFrac(r),Dg=r>0?L/r:0,F=Math.max(12,Math.min(2.2*u,my-bh/2-24));
     arrow(c,mx,my-bh/2,mx,my-bh/2-F*L,blue,3,9);arrow(c,mx-bw/2,my,mx-bw/2-F*Dg,my,acc,3,9);
-    if(L>.12)txt(c,'lift',mx+6,my-bh/2-F*L+10,{color:blue});if(Dg>.08)txt(c,'drag',mx-bw/2-F*Dg,my-8,{color:acc,align:'right'});
-    txt(c,r<.3?'slow: each pair cancels itself':r>4?'fast: the wake flattens into a mirror image':'',w-8,16,{align:'right'})}
+    if(L>.12)txt(c,'lift',mx+7,Math.max(14,my-bh/2-F*L+10),{color:blue});if(Dg>.08)txt(c,'drag',mx-bw/2-F*Dg,my-8,{color:acc,align:'right'});
+    txt(c,r<.3?'slow: each pair cancels itself':r>4?'fast: the wake flattens into a mirror image':'',8,16)}
   function glideChart(){const {c,w,h}=fit(ch),r=U.val('r');const P=plot(c,w,h,{x:[0,10],y:[0,1],xt:[0,2,4,6,8,10],yt:[0,.25,.5,.75,1],yf:t=>t.toFixed(2),xl:'speed ratio v / w',yl:'force × F₀'});
     const pts=f=>Array.from({length:201},(_,i)=>{const x=i/20;return[P.X(x),P.Y(f(x))]});
     P.clip(()=>{line(c,pts(liftFrac),css('--blue'),2.2);line(c,pts(x=>x?liftFrac(x)/x:0),css('--accent'),2.2)});

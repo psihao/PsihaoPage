@@ -502,7 +502,7 @@ window.SITE = {
             "We laid the project out on a hand-drawn experience map. The columns are the project-based-learning stages; the rows are the Four P's: what the setting offers (press), what we do (process), which of Sternberg's tips apply, and the emotional path we expected him to take (person).",
             "The first test went partly wrong. The tank video thrilled him and he drew the mechanisms, but the long driving question and the new concepts confused him."
           ],
-          figs: [ { src: "media/rediscover-creativity/fig-experience-map.webp", caption: "Our experience map: stages across, the Four P's down, and the expected emotional path along the bottom (client's name blacked out)" } ] },
+          figs: [ { src: "media/rediscover-creativity/fig-experience-map.webp", caption: "Our experience map: stages across, the Four P's down, and the expected emotional path along the bottom" } ] },
         { title: "Round 2: back to empathy",
           body: [
             "The test sent us around the loop again. Re-empathizing with what we had seen, we amended the problem statement around two words, self-efficacy and publication. Flow theory explained his frustration: the challenge had been far above his skill. Prototype II changed four things:",
@@ -527,18 +527,21 @@ window.SITE = {
       media: [
         { type: "image", src: "media/rediscover-creativity/tank.webp", caption: "The Lego KV tank with its motorized cannon" }
       ],
+      featureTitle: "Poster and test reports",
       docs: [
-        { title: "Project poster", kind: "Poster · A1", file: "Poster_Creativity_7_years_old_v2.pdf", size: "12.4 MB", note: "Shows the child, so it is shared on request." },
+        { title: "Project poster", kind: "Poster · A1", file: "Poster_Creativity_7_years_old_v2.pdf", size: "12.4 MB", feature: "Poster",
+          view: { pages: "media/rediscover-creativity/poster", n: 1, w: 3000, h: 2119 } },
         { title: "Interview proposal", kind: "PDF · 4 pages", file: "Proposal - Interviewing a 7-year-old boy.pdf", size: "0.7 MB" },
         { title: "Empathy & interview", kind: "PDF · 9 pages", file: "Empathy & interview - Documentation and Evaluation.pdf", size: "0.4 MB" },
         { title: "Define & ideate", kind: "PDF · 15 pages", file: "Define & Ideate - Documentation and Evaluation_version 2.pdf", size: "0.1 MB" },
         { title: "Prototype I", kind: "PDF · 10 pages", file: "Prototype I_ Documentation & Evaluation.pdf", size: "0.7 MB" },
-        { title: "Prototype II", kind: "PDF · 8 pages", file: "Prototype II_ Documentation & Evaluation.pdf", size: "1.2 MB", feature: "Prototype II",
-          note: "Shown with our client's name blacked out.", view: { pages: "media/rediscover-creativity/prototype2", n: 8, w: 1240, h: 1752 } },
-        { title: "Test I", kind: "PDF · 13 pages", file: "Test I_ Documentation & Evaluation.pdf", size: "1.9 MB" },
-        { title: "Test II", kind: "PDF · 7 pages", file: "Test II_ Documentation & Evaluation.pdf", size: "2.2 MB" }
+        { title: "Prototype II", kind: "PDF · 8 pages", file: "Prototype II_ Documentation & Evaluation.pdf", size: "1.2 MB" },
+        { title: "Test I", kind: "Report · 13 pages", file: "Test I_ Documentation & Evaluation.pdf", size: "1.9 MB", feature: "Test I",
+          view: { pages: "media/rediscover-creativity/test1", n: 13, w: 1240, h: 1753 } },
+        { title: "Test II", kind: "Report · 7 pages", file: "Test II_ Documentation & Evaluation.pdf", size: "2.2 MB", feature: "Test II",
+          view: { pages: "media/rediscover-creativity/test2", n: 7, w: 1240, h: 1753 } }
       ],
-      docsNote: "These documents describe a child, so the originals are shared on request only. Prototype II is shown above with his name blacked out."
+      docsNote: "These documents describe a child, so the originals are shared on request only. In the poster and the test reports shown above he is called Jay."
     },
     {
       id: "vision-vehicle", title: "Multifunctional target-tracking vehicle", org: "Introduction to Engineering (VG100) · UM-SJTU Joint Institute", date: "Sep – Dec 2024",
@@ -592,10 +595,11 @@ window.SITE = {
       media: [
         { type: "model", src: "models/vehicle.stl", placeholder: "vehicle", caption: "3D model. Placeholder until the SolidWorks export is added." }
       ],
+      featureTitle: "Poster and slides",
       docs: [
-        { title: "Project poster", kind: "Poster · A4", file: "Poster Team8.pdf", size: "0.9 MB", feature: "The poster",
+        { title: "Project poster", kind: "Poster · A4", file: "Poster Team8.pdf", size: "0.9 MB", feature: "Poster",
           view: { pages: "media/vision-vehicle/poster", n: 1, w: 1800, h: 2546 } },
-        { title: "Symposium presentation", kind: "Slides · 17 of 21", file: "Symposium Presentation.pptx", size: "9.1 MB",
+        { title: "Symposium presentation", kind: "Slides · 17 of 21", file: "Symposium Presentation.pptx", size: "9.1 MB", feature: "Slides",
           view: { pages: "media/vision-vehicle/slides", n: 17, w: 1601, h: 900 }, note: "Slides with third-party photos are left out." }
       ]
     },
@@ -650,8 +654,8 @@ window.SITE = {
       ],
       media: [],
       docs: [
-        { title: "Poster", kind: "Poster · 2 versions", file: "Group8_Poster.pdf", size: "13.9 MB", feature: "The poster",
-          view: { pages: "media/mobi-cell/poster", n: 2, w: 2200, h: 3113 } }
+        { title: "Poster", kind: "Poster", file: "Group8_Poster.pdf", size: "13.9 MB", feature: "The poster",
+          view: { pages: "media/mobi-cell/poster", n: 1, w: 2200, h: 3113 } }
       ]
     },
     {

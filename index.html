@@ -368,7 +368,8 @@ footer{padding-block:32px 48px;color:var(--muted);font-size:13px;border-top:1px 
 .vt-top{aspect-ratio:1/1;border-radius:6px;cursor:crosshair;touch-action:none}
 @media (max-width:700px){.vt{grid-template-columns:minmax(0,1fr)}.vt-cam{grid-template-columns:1fr 1fr}}
 /* the report / poster shown inline after the team */
-.pv{container-type:inline-size}
+.pv{container-type:inline-size}.pv[hidden]{display:none}.pv-tabs{margin:0 0 12px;flex-wrap:wrap}
+.pv-bar .label{margin-right:4px}
 .pv-strip{display:flex;gap:12px;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;height:min(78vh,780px,calc((100cqw - 6px) / var(--ar,.707) + 12px));padding:2px 2px 10px;overscroll-behavior-x:contain;scrollbar-width:thin;border-radius:4px}
 .pv-strip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .pv-page{flex:0 0 auto;height:100%;aspect-ratio:var(--ar,.707);margin:0;scroll-snap-align:start;background:#fff;border:1px solid var(--line);border-radius:3px;overflow:hidden}
@@ -650,13 +651,17 @@ function typeset(root){const els=[...root.querySelectorAll('[data-tex]')];if(!el
 const inl=(t,html)=>String(t==null?'':t).split(/(\$[^$]+\$)/).map(p=>/^\$[^$]+\$$/.test(p)?`<span class="tex" data-tex="${esc(p.slice(1,-1))}">${esc(p.slice(1,-1))}</span>`:(html?p:esc(p))).join('');
 
 /* ---------- the report or poster, shown inline right after the team ---------- */
-function paperHTML(it){const docs=it.docs||[],i=docs.findIndex(d=>d.feature&&d.view);if(i<0)return'';
-  const d=docs[i],v=d.view,ttl=typeof d.feature==='string'?d.feature:'The report';
-  return `<section class="dsec" aria-labelledby="h-paper"><h2 id="h-paper">${esc(ttl)} <span class="label">${esc(d.kind||(v.n+' pages'))}</span></h2>
-    <div class="pv" style="--ar:${(v.w/v.h).toFixed(4)}" data-doc="${i}">
+function paperHTML(it){const docs=it.docs||[],ids=docs.map((d,i)=>d.feature&&d.view?i:-1).filter(i=>i>=0);if(!ids.length)return'';
+  const name=d=>typeof d.feature==='string'?d.feature:'The report',multi=ids.length>1,d0=docs[ids[0]],ttl=multi?(it.featureTitle||'Documents'):name(d0);
+  const one=(i,k)=>{const d=docs[i],v=d.view;return `<div class="pv" style="--ar:${(v.w/v.h).toFixed(4)}" data-doc="${i}" id="pv-${i}"${multi?' role="tabpanel"':''}${k?' hidden':''}>
       <div class="pv-strip" tabindex="0" role="region" aria-label="${esc(d.title)}. Scroll sideways to turn the pages.">${Array.from({length:v.n},(_,n)=>`<figure class="pv-page"><img data-src="${esc(v.pages)}/${pad2(n+1)}.webp" width="${v.w}" height="${v.h}" alt="${esc(d.title)}, page ${n+1}" draggable="false"></figure>`).join('')}</div>
-      <div class="pv-bar">${v.n>1?`<button class="btn sm" type="button" data-pv="-1" aria-label="Previous page">←</button><span class="pv-n" aria-live="polite">1 / ${v.n}</span><button class="btn sm" type="button" data-pv="1" aria-label="Next page">→</button>`:''}<span class="sp"></span><button class="btn sm" type="button" data-pvfull>Full screen</button><button class="btn sm ghost" type="button" data-req="${i}">Request file</button></div>
-    </div></section>`}
+      <div class="pv-bar">${v.n>1?`<button class="btn sm" type="button" data-pv="-1" aria-label="Previous page">←</button><span class="pv-n" aria-live="polite">1 / ${v.n}</span><button class="btn sm" type="button" data-pv="1" aria-label="Next page">→</button>`:''}<span class="sp"></span>${multi?`<span class="label">${esc(d.kind||(v.n+' pages'))}</span>`:''}<button class="btn sm" type="button" data-pvfull>Full screen</button><button class="btn sm ghost" type="button" data-req="${i}">Request file</button></div>
+    </div>`};
+  const tabs=multi?`<div class="seg pv-tabs" role="tablist" aria-label="${esc(ttl)}">${ids.map((i,k)=>`<button type="button" role="tab" aria-selected="${!k}" aria-pressed="${!k}" aria-controls="pv-${i}" data-pvtab="${i}">${esc(name(docs[i]))}</button>`).join('')}</div>`:'';
+  return `<section class="dsec" aria-labelledby="h-paper"><h2 id="h-paper">${esc(ttl)}${multi?'':` <span class="label">${esc(d0.kind||(d0.view.n+' pages'))}</span>`}</h2>${tabs}${ids.map(one).join('')}</section>`}
+function mountTabs(tl){tl.addEventListener('click',e=>{const b=e.target.closest('[data-pvtab]');if(!b)return;const sec=tl.parentElement;
+  tl.querySelectorAll('[data-pvtab]').forEach(x=>{const on=x===b;x.setAttribute('aria-selected',on);x.setAttribute('aria-pressed',on)});
+  sec.querySelectorAll('.pv').forEach(pv=>pv.hidden=pv.dataset.doc!==b.dataset.pvtab)})}
 function mountPaper(pv,it){const strip=pv.querySelector('.pv-strip'),imgs=[...strip.querySelectorAll('img')],n=imgs.length,cnt=pv.querySelector('.pv-n'),doc=it.docs[+pv.dataset.doc],fb=pv.querySelector('[data-pvfull]');
   const load=im=>{if(im.dataset.src){im.src=im.dataset.src;im.removeAttribute('data-src')}};
   if('IntersectionObserver'in window){const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){load(e.target);io.unobserve(e.target)}}),{root:strip,rootMargin:'0px 150% 0px 150%'});imgs.forEach(im=>io.observe(im));CLEAN.push(()=>io.disconnect())}else imgs.forEach(load);
@@ -723,7 +728,7 @@ function renderDetail({it,k,label,i}){view='detail';
     try{f(host,kit())}catch(e){console.error(e);host.innerHTML='<div class="hint">This model could not start in this browser.</div>'}});
   app.querySelectorAll('.cad-host').forEach(el=>mountModel(el,(it.media||[])[+el.dataset.i]));
   app.querySelectorAll('.gallery img,.st-f img').forEach(img=>img.addEventListener('click',()=>openLightbox(img.dataset.full,img.alt)));
-  app.querySelectorAll('.pv').forEach(pv=>mountPaper(pv,it));
+  app.querySelectorAll('.pv').forEach(pv=>mountPaper(pv,it));app.querySelectorAll('.pv-tabs').forEach(mountTabs);
   typeset(app);
   app.querySelectorAll('[data-view]').forEach(b=>b.addEventListener('click',()=>{const d=it.docs[+b.dataset.view];d.code?openCode(it,d,b):openPages(it,d,b)}));
   app.querySelectorAll('[data-req]').forEach(b=>b.addEventListener('click',()=>openRequest(it,it.docs[+b.dataset.req],b)));
