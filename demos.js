@@ -313,36 +313,108 @@ D['maglev-wake']=function(host,K){
   K.redraw(draw);draw();
 };
 
+/* Size the lab train (report, section 5). n magnets under a chassis of mass M ride on wheels
+   that hold them z above the plate. The lift there is n·F0·liftFrac(v/w); once it reaches the
+   weight the train floats, at the height where lift = weight (F0 ∝ 1/z⁴). Drag from the
+   thin-plate ratio F_D/F_L = w/v, so above lift-off drag × speed = weight × w. */
 D['maglev-design']=function(host,K){
   host.innerHTML=`<div class="demo">
-    <div class="demo-top"><span class="label live">Live model</span><span class="note">lift and drag on the whole train</span></div>
-    <canvas data-k="chart" class="cv-wide" role="img" aria-label="Lift and drag against speed, with the train's weight"></canvas>
-    <div class="legend"><span><i style="background:var(--blue)"></i>lift</span><span><i style="background:var(--accent)"></i>drag</span><span><i style="background:var(--ink)"></i>weight</span></div>
+    <div class="demo-top"><span class="label live">Live model</span><span class="note">side view · gap and plate drawn larger than scale</span></div>
+    <canvas data-k="train" class="cv-train" role="img" aria-label="Side view of the lab train over the conducting plate, with the forces on it"></canvas>
     <div class="controls">
-      ${slider('M','Train mass',50,400,5,100)}${slider('n','Magnets',4,16,1,8)}${slider('m','Magnet moment',0.004,0.03,0.0005,0.01)}
-      ${slider('z','Gap above the plate',0.6,3,0.05,1.35)}${slider('d','Plate thickness',1,10,0.5,5)}
+      ${slider('v','Train speed',0,25,0.1,6)}
+      ${slider('M','Train mass',50,400,5,100)}${slider('n','Magnets',4,16,2,8)}${slider('m','Magnet moment',0.004,0.03,0.0005,0.01)}
+      ${slider('z','Gap on the wheels',0.6,3,0.05,1.35)}${slider('d','Plate thickness',1,10,0.5,5)}
       ${seg('mat','Plate',[['3.77e7','Aluminium'],['5.96e7','Copper']],'3.77e7')}
     </div>
-    ${readout([['v0','Lift-off speed'],['drag','Drag at lift-off'],['P','Power at lift-off'],['max','Max lift (n·F₀)']])}
+    <div class="btnrow"><button class="btn primary" type="button" data-k="go">Start from rest</button></div>
+    ${readout([['v0','Lift-off speed'],['g','Gap now'],['drag','Drag now'],['P','Power now']])}
     <div class="status" data-k="st" role="status"></div>
+    <canvas data-k="chart" class="cv-chart short" role="img" aria-label="Lift and drag on the train against speed, with its weight"></canvas>
+    <div class="legend"><span><i style="background:var(--blue)"></i>lift on the train</span><span><i style="background:none;border-top:2px dashed var(--blue);height:0;border-radius:0"></i>lift if held at the wheel gap</span><span><i style="background:var(--accent)"></i>drag</span><span><i style="background:var(--ink)"></i>weight</span></div>
   </div>`;
-  const U=bind(host),ch=U.el('chart');let sig=3.77e7;const MU=1.26e-6,G=9.8;
+  const U=bind(host),tr=U.el('train'),ch=U.el('chart');let sig=3.77e7;const MU=1.26e-6,G=9.8,VMAX=25,SCROLL=30;
   function calc(){const M=U.val('M')/1000,n=U.val('n'),m=U.val('m'),z=U.val('z')/1000,d=U.val('d')/1000;
     const F0=3*MU*m*m/(32*Math.PI*z**4),w=2/(MU*sig*d),W=M*G,x=W/(n*F0);
-    const v0=x<1?w*Math.sqrt(1/((1-x)*(1-x))-1):Infinity;return{M,n,m,z,d,F0,w,W,x,v0,Dg:v0<Infinity?W*w/v0:NaN,P:W*w}}
-  function draw(){const s=calc();U.out('M',`${U.val('M')} g`);U.out('n',String(U.val('n')));U.out('m',`${fmt(U.val('m'),4)} A·m²`);U.out('z',`${fmt(U.val('z'),2)} mm`);U.out('d',`${fmt(U.val('d'),1)} mm`);
-    const {c,w,h}=fit(ch),vmax=Math.max(10,Math.min(80,isFinite(s.v0)?s.v0*3:40)),Fm=s.n*s.F0,ymax=Math.max(s.W*1.6,Math.min(Fm*1.08,s.W*4));
-    const P=plot(c,w,h,{x:[0,vmax],y:[0,ymax],xt:ticks(0,vmax,6),yt:ticks(0,ymax,5),yf:t=>t>=10?t.toFixed(0):t.toFixed(1),xl:'speed (m/s)',yl:'force (N)'});
-    const L=v=>Fm*liftFrac(v/s.w),Dr=v=>v>0?L(v)*s.w/v:0,pts=f=>Array.from({length:241},(_,i)=>{const v=vmax*i/240;return[P.X(v),P.Y(f(v))]});
-    P.clip(()=>{line(c,pts(L),css('--blue'),2.2);line(c,pts(Dr),css('--accent'),2.2);line(c,[[P.x0,P.Y(s.W)],[P.x1,P.Y(s.W)]],css('--ink'),1.5,[6,4])});
-    txt(c,`weight ${fmt(s.W,2)} N`,P.x1-4,P.Y(s.W)-6,{align:'right',color:css('--ink')});
-    const st=U.el('st');
-    if(isFinite(s.v0)&&s.v0<=vmax){const x=P.X(s.v0);line(c,[[x,P.y1],[x,P.y0]],css('--muted'),1,[3,3]);dot(c,x,P.Y(s.W),5,css('--blue'),css('--surface'));dot(c,x,P.Y(s.Dg),5,css('--accent'),css('--surface'));txt(c,'lift-off',x+6,P.y1+12)}
-    if(isFinite(s.v0)){U.set('v0',`${fmt(s.v0,2)} m/s`);U.set('drag',`${fmt(s.Dg,2)} N`);U.set('P',`${fmt(s.P,2)} W`);st.className='status';
-      st.textContent=`Each magnet's lift tops out at F₀ = ${fmt(s.F0,3)} N; the train needs ${fmt(s.x*100,1)}% of that. Above lift-off the drag falls as 1/v, and drag × speed = weight × w = ${fmt(s.P,2)} W at every speed.`}
-    else{U.set('v0','never');U.set('drag','–');U.set('P','–');st.className='status bad';st.textContent=`Too heavy: even at infinite speed the ${s.n} magnets lift only ${fmt(s.n*s.F0,2)} N, less than the ${fmt(s.W,2)} N weight. Add magnets, stronger magnets or a smaller gap.`}
-    U.set('max',`${fmt(s.n*s.F0,2)} N`)}
-  ['M','n','m','z','d'].forEach(k=>U.on(k,draw));U.seg('mat',v=>{sig=+v;draw()});K.redraw(draw);draw();
+    return{M,n,m,z,d,F0,w,W,x,v0:x<1?w*Math.sqrt(1/((1-x)*(1-x))-1):Infinity}}
+  // on its wheels (gap z) until the lift there reaches the weight, then it rises until lift = weight
+  function at(s,v){const Lz=s.n*s.F0*liftFrac(v/s.w),fl=Lz>=s.W,L=fl?s.W:Lz;
+    return{Lz,fl,L,N:s.W-L,gap:fl?s.z*Math.pow(Lz/s.W,.25):s.z,D:v>0?L*s.w/v:0}}
+  let phase=0,wa=0,rise=null,ramp=null;
+  function drawTrain(){const {c,w,h}=fit(tr),s=calc(),v=U.val('v'),A=at(s,v),nar=w<560;
+    const ink=css('--ink'),mut=css('--muted'),ln=css('--line'),soft=css('--soft'),blue=css('--blue'),acc=css('--accent'),surf=css('--surface');
+    const q=nar?.7:1.1,GS=nar?7:9,yP=h*.8,dpx=clamp(s.d*1000*2.6*q,4,26),up=rise==null?(A.gap-s.z)*1000:rise,zpx=s.z*1000*GS,gpx=Math.min(nar?48:64,zpx+up*GS);
+    // the plate, with a hatch that scrolls past
+    const cu=sig>4e7;c.fillStyle=cu?'rgba(201,112,58,.32)':soft;c.fillRect(0,yP,w,dpx);
+    line(c,[[0,yP],[w,yP]],mut,1.2);line(c,[[0,yP+dpx],[w,yP+dpx]],ln,1);
+    c.save();c.strokeStyle=mut;c.globalAlpha=.4;c.lineWidth=1;const hs=28,ho=((phase%hs)+hs)%hs;
+    for(let x=-ho;x<w+hs;x+=hs){c.beginPath();c.moveTo(x,yP+1);c.lineTo(x-Math.min(9,dpx),yP+dpx-1);c.stroke()}c.restore();
+    txt(c,`${fmt(s.d*1000,1)} mm ${cu?'copper':'aluminium'} plate`,8,Math.min(h-5,yP+dpx+15));
+    // the train
+    const Lc=Math.min(w*(nar?.58:.44),440),xc=w*(nar?.58:.56),x0=xc-Lc/2,x1=xc+Lc/2;
+    const k=Math.ceil(s.n/2),sp=Lc/k,ms=clamp(Math.cbrt(s.m/.01),.75,1.4),mw=Math.min(26*q*ms,sp*.72),mh=14*q*ms,ct=10*q;
+    const mB=yP-gpx,cB=mB-mh,cT=cB-ct;
+    // eddy currents under each magnet: stronger with speed, lagging behind at low speed
+    if(v>0){const lf=liftFrac(v/s.w);c.save();c.strokeStyle=acc;c.lineWidth=1.4;c.globalAlpha=Math.min(.9,.15+.9*lf);
+      for(let i=0;i<k;i++){const ex=x0+sp*(i+.5)-mw*1.1*s.w/(v+s.w),ey=yP+dpx/2,rx=mw*.8,ry=Math.max(1.5,dpx*.3);
+        c.beginPath();c.ellipse(ex,ey,rx,ry,0,0,TAU);c.stroke();arrow(c,ex+2,ey-ry,ex-4,ey-ry,acc,1.4,4)}c.restore()}
+    for(let i=0;i<k;i++){const mx=x0+sp*(i+.5);c.fillStyle=ink;c.fillRect(mx-mw/2,cB,mw,mh/2);c.fillStyle=surf;c.fillRect(mx-mw/2,cB+mh/2,mw,mh/2);c.strokeStyle=ink;c.lineWidth=1.3;c.strokeRect(mx-mw/2,cB,mw,mh)}
+    c.fillStyle=surf;c.strokeStyle=ink;c.lineWidth=1.6;c.fillRect(x0,cT,Lc,ct);c.strokeRect(x0,cT,Lc,ct);
+    // support wheels hold the magnets at the set gap until the train lifts off
+    const rw=nar?6:8,wy=yP-(gpx-zpx)-rw;
+    [[x0,x0-rw-5],[x1,x1+rw+5]].forEach(([xa,xw])=>{line(c,[[xa,cT+ct/2],[xw,wy]],ink,1.8);dot(c,xw,wy,rw,surf,ink,1.6);line(c,[[xw,wy],[xw+rw*Math.cos(wa),wy+rw*Math.sin(wa)]],ink,1.3)});
+    // load: one block per 50 g
+    const nb=Math.max(1,Math.round(s.M*1000/50)),bw=26*q,bh=14*q,per=4,lx=xc-Lc*.2;
+    for(let i=0;i<nb;i++){const row=Math.floor(i/per),inRow=Math.min(per,nb-row*per),bx=lx-inRow*bw/2+(i%per)*bw,by=cT-(row+1)*bh;
+      c.fillStyle=soft;c.strokeStyle=mut;c.lineWidth=1;c.fillRect(bx+1,by,bw-2,bh-1);c.strokeRect(bx+1,by,bw-2,bh-1)}
+    txt(c,`${U.val('M')} g`,lx,cT-Math.ceil(nb/per)*bh-6,{align:'center',color:ink});
+    // mast and metal board; the drive coils sit on both sides of it along the track
+    const mxs=xc+Lc*.22,fH=32*q,mH=54*q,fT=cT-mH-fH,fW=Lc*.34,fy=fT+fH/2;
+    line(c,[[mxs,cT],[mxs,fT+fH]],ink,2.2);c.fillStyle=surf;c.strokeStyle=ink;c.lineWidth=1.5;c.fillRect(mxs-fW/2,fT,fW,fH);c.strokeRect(mxs-fW/2,fT,fW,fH);
+    const cs=46*q,co=((phase%cs)+cs)%cs,win=fW*1.25;c.save();c.strokeStyle=mut;c.lineWidth=1.3;
+    for(let x=mxs-win-cs-co;x<mxs+win+cs;x+=cs){const f=1-Math.abs(x-mxs)/win;if(f<=0)continue;c.globalAlpha=.7*Math.sqrt(f);c.beginPath();c.ellipse(x,fy,cs*.24,fH*.75,0,0,TAU);c.stroke()}c.restore();
+    txt(c,'···',mxs-win-6,fy+4,{align:'right'});txt(c,'···',Math.min(mxs+win+6,w-18),fy+4);
+    txt(c,nar?'drive coils':'drive coils on both sides of the board',mxs,fy-fH*.75-8,{align:'center'});
+    // gap, dimensioned on the left
+    const dx=x0-2*rw-26,mx0=x0+sp/2-mw/2;line(c,[[mx0-3,mB],[dx-4,mB]],ln,1);line(c,[[dx,mB],[dx,yP]],ink,1.3);line(c,[[dx-4,mB],[dx+4,mB]],ink,1.3);
+    txt(c,`${nar?'':'gap '}${fmt(A.gap*1000,2)} mm`,dx+4,mB-6,{align:'right',color:ink,size:10});
+    if(!nar)txt(c,`${s.n} magnets, ${k} a side`,x1+2*rw+14,cB+mh);
+    // state, top right
+    txt(c,`${fmt(v,1)} m/s →`,w-8,16,{align:'right',color:ink});
+    txt(c,!isFinite(s.v0)?'too heavy to lift off':v<=0?'at rest on its wheels':A.fl?'floating':'rolling on its wheels',w-8,31,{align:'right',color:A.fl?blue:mut,weight:A.fl?600:400});
+    // free-body diagram, top left, forces in units of the weight
+    const u=nar?24:38,bx=60,bW=nar?30:44,bH=nar?12:16,bt=28+u,bb=bt+bH;txt(c,'forces on the train',8,14,{color:ink});
+    c.fillStyle=surf;c.strokeStyle=ink;c.lineWidth=1.3;c.fillRect(bx-bW/2,bt,bW,bH);c.strokeRect(bx-bW/2,bt,bW,bH);
+    if(A.L>.01*s.W){arrow(c,bx,bt,bx,bt-u*A.L/s.W,blue,2.6,8);txt(c,'lift',bx+7,Math.min(bt-u*A.L/s.W+10,bt-3),{color:blue,size:10})}
+    arrow(c,bx,bb,bx,bb+u,ink,2.6,8);txt(c,'weight',bx+7,bb+u-2,{color:ink,size:10});
+    if(A.N>.01*s.W){const qn=Math.max(6,u*A.N/s.W/2);[-1,1].forEach(sd=>arrow(c,bx+sd*bW*.36,bb+qn,bx+sd*bW*.36,bb,mut,1.6,5));txt(c,'wheels',bx-bW*.36-4,bb+qn+11,{size:10,align:'right'})}
+    if(A.D>.01*s.W){const Ld=Math.min(u*A.D/s.W,bx-bW/2-6);arrow(c,bx-bW/2,bt+bH/2,bx-bW/2-Ld,bt+bH/2,acc,2.6,8);txt(c,'drag',bx-bW/2-Ld,bt-4,{color:acc,size:10})}}
+  function drawChart(){const s=calc(),v=U.val('v'),A=at(s,v),{c,w,h}=fit(ch),Fm=s.n*s.F0,blue=css('--blue'),acc=css('--accent'),ink=css('--ink');
+    const ymax=Math.max(s.W*1.8,Math.min(Fm*liftFrac(VMAX/s.w)*1.08,s.W*4));
+    const P=plot(c,w,h,{x:[0,VMAX],y:[0,ymax],xt:ticks(0,VMAX,5),yt:ticks(0,ymax,4),yf:t=>t>=10?t.toFixed(0):t.toFixed(1),xl:'speed (m/s)',yl:'force (N)'});
+    const pts=f=>Array.from({length:251},(_,i)=>{const x=VMAX*i/250;return[P.X(x),P.Y(f(x))]});
+    P.clip(()=>{line(c,pts(x=>Fm*liftFrac(x/s.w)),blue,1.4,[5,4]);line(c,pts(x=>at(s,x).L),blue,2.4);line(c,pts(x=>at(s,x).D),acc,2.2);line(c,[[P.x0,P.Y(s.W)],[P.x1,P.Y(s.W)]],ink,1.2,[6,4])});
+    txt(c,`weight ${fmt(s.W,2)} N`,P.x1-4,P.Y(s.W)-6,{align:'right',color:ink});
+    if(isFinite(s.v0)&&s.v0<=VMAX){const x=P.X(s.v0);line(c,[[x,P.y1],[x,P.y0]],css('--muted'),1,[3,3]);txt(c,'lift-off',x+5,P.y1+12)}
+    const x=P.X(v);line(c,[[x,P.y1],[x,P.y0]],ink,1);dot(c,x,P.Y(A.L),4.5,blue,css('--surface'));if(A.D<ymax)dot(c,x,P.Y(A.D),4.5,acc,css('--surface'))}
+  function outs(){const s=calc(),v=U.val('v'),A=at(s,v);
+    U.out('v',`${fmt(v,1)} m/s`);U.out('M',`${U.val('M')} g`);U.out('n',String(U.val('n')));U.out('m',`${fmt(U.val('m'),4)} A·m²`);U.out('z',`${fmt(U.val('z'),2)} mm`);U.out('d',`${fmt(U.val('d'),1)} mm`);
+    U.set('v0',isFinite(s.v0)?`${fmt(s.v0,2)} m/s`:'never');U.set('g',`${fmt(A.gap*1000,2)} mm`);U.set('drag',`${fmt(A.D,2)} N`);U.set('P',`${fmt(A.D*v,1)} W`);
+    const st=U.el('st');st.className='status';
+    if(!isFinite(s.v0)){st.className='status bad';st.textContent=`Too heavy: even at infinite speed the ${s.n} magnets lift only ${fmt(s.n*s.F0,2)} N, less than the ${fmt(s.W,2)} N weight. Add magnets, use stronger ones or set the wheels for a smaller gap.`}
+    else if(v<=0)st.textContent=`At rest on its wheels. It lifts off at ${fmt(s.v0,2)} m/s, when the eddy currents carry the whole ${fmt(s.W,2)} N weight: ${fmt(s.x*100,1)}% of the most these magnets can lift at this gap.`;
+    else if(!A.fl)st.textContent=`Rolling on its wheels: the magnets carry ${Math.round(A.L/s.W*100)}% of the weight and the wheels the rest. It lifts off at ${fmt(s.v0,2)} m/s.`;
+    else st.textContent=`Floating ${fmt((A.gap-s.z)*1000,2)} mm higher than on its wheels. The lift now equals the weight, so the drag is weight × w ÷ v and falls as the train speeds up; the power stays at weight × w = ${fmt(s.W*s.w,1)} W.`}
+  function update(){outs();drawChart();if(!loop.playing)rise=null;drawTrain()}
+  const loop=K.loop(tr,dt=>{const s=calc();
+    if(ramp){ramp.t+=dt;const f=Math.min(1,ramp.t/ramp.T);U.setVal('v',(ramp.to*f).toFixed(1));if(f>=1)ramp=null;outs();drawChart()}
+    const v=U.val('v'),A=at(s,v),up=(A.gap-s.z)*1000;rise=rise==null?up:rise+(up-rise)*(1-Math.exp(-dt/.15));
+    phase+=v*SCROLL*dt;if(!A.fl)wa+=v*SCROLL*dt/6;drawTrain()});
+  // from rest to the set speed at the report's 1.7 m/s² (4.3 m/s in 2.5 s)
+  U.el('go').addEventListener('click',()=>{const s=calc(),cur=U.val('v'),to=cur>.5?cur:isFinite(s.v0)?Math.min(VMAX,Math.max(2,s.v0*1.5)):10;
+    if(K.reduce){U.setVal('v',to.toFixed(1));update();return}ramp={t:0,T:clamp(to/1.7,1.2,6),to};U.setVal('v',0);rise=0;outs();drawChart();loop.play()});
+  ['v','M','n','m','z','d'].forEach(k=>U.on(k,()=>{if(k==='v')ramp=null;update()}));
+  U.seg('mat',v=>{sig=+v;update()});K.redraw(update);update();
 };
 
 /* ---------------------------------------------------------------------

@@ -196,7 +196,7 @@ window.SITE = {
         { id: "maglev-wake", title: "The image wake",
           caption: "Every instant of motion leaves a pair of opposite image dipoles in the plate, and the pairs sink at speed w. Slow down and each pair cancels itself; speed up and the wake flattens into a mirror image that pushes the magnet up. Switch to Kick to shove the magnet vertically: the wake records the bounce, and the lift pulls the magnet back." },
         { id: "maglev-design", title: "Size the lab train",
-          caption: "Lift-off speed from the closed-form lift in the report; drag from the same image wake. The defaults are the report's design: eight 0.01 A·m² magnets, 100 g, a 1.35 mm gap over 5 mm aluminium." }
+          caption: "The report's lab train from the side: magnets under a loaded chassis, a board between the drive coils, the plate below. It rolls on support wheels (this model's addition) that hold the magnets at the set gap until the eddy-current lift carries the whole weight, then floats higher. Press Start from rest to watch it lift off at the report's 1.7 m/s², or change the mass, the magnets, the gap or the plate. The defaults are the report's design: eight 0.01 A·m² magnets, 100 g, a 1.35 mm gap over 5 mm aluminium." }
       ],
       structureIntro: "The report builds one model, a magnetic dipole above a thin conducting plate, and then uses it for both the levitation and the propulsion of a lab-scale train.",
       structure: [

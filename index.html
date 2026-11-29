@@ -98,8 +98,8 @@ section.block{padding-block:56px;border-top:1px solid var(--line)}
 .demo-top .live::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--accent)}
 canvas{display:block;width:100%;max-width:100%;touch-action:none}
 .cv-wide{aspect-ratio:16/7}
-.cv-chart{aspect-ratio:16/6.5}
-@media (max-width:560px){.cv-chart{aspect-ratio:16/10}}
+.cv-chart{aspect-ratio:16/6.5}.cv-chart.short{aspect-ratio:16/5}
+@media (max-width:560px){.cv-chart,.cv-chart.short{aspect-ratio:16/10}}
 .controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px 18px}
 .ctl{display:flex;flex-direction:column;gap:4px;min-width:0}
 .ctl label{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:var(--muted)}
@@ -336,8 +336,8 @@ footer{padding-block:32px 48px;color:var(--muted);font-size:13px;border-top:1px 
 .cv-sq{aspect-ratio:4/3}
 .cv-loop{aspect-ratio:16/6.2}
 @media (max-width:560px){.cv-loop{aspect-ratio:4/3}}
-.cv-circ{aspect-ratio:16/3.3}.cv-cnot{aspect-ratio:16/7}
-@media (max-width:560px){.cv-circ{aspect-ratio:16/6.5}.cv-cnot{aspect-ratio:4/5}}
+.cv-circ{aspect-ratio:16/3.3}.cv-cnot{aspect-ratio:16/7}.cv-train{aspect-ratio:16/5.8}
+@media (max-width:560px){.cv-circ{aspect-ratio:16/6.5}.cv-cnot{aspect-ratio:4/5}.cv-train{aspect-ratio:4/3}}
 .stage .mode{font:12.5px var(--mono);color:var(--accent-ink);margin-top:0}
 .split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
 @media (max-width:700px){.split{grid-template-columns:minmax(0,1fr)}}
